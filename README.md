@@ -4,6 +4,11 @@ A [Model Context Protocol](https://modelcontextprotocol.io) server for the
 [UEX Corp API 2.0](https://uexcorp.space/api/documentation/), giving an AI
 assistant Star Citizen trade data. Read-only, stdio transport.
 
+Crafting blueprints come from a second source, the
+[Star Citizen Wiki API](https://api.star-citizen.wiki) (data from game files,
+no key needed). Blueprint costs are estimated by joining its item UUIDs and
+commodity names to UEX prices.
+
 ## Tools
 
 | Tool | What it does |
@@ -21,6 +26,8 @@ assistant Star Citizen trade data. Read-only, stdio transport.
 | `uex_locations` | Browse star systems and the places inside a system, planet or moon |
 | `uex_distances` | Distance in gigametres between two locations |
 | `uex_status` | Game versions, authentication state and reference data counts |
+| `sc_blueprints` | Search crafting blueprints by crafted item, ingredient or item type |
+| `sc_blueprint_details` | One blueprint: ingredients by slot, estimated material cost, quality effects, unlocking missions |
 
 Every tool accepts names ("Area 18", "Laranite", "CRU-L1"). Ambiguous names
 return an error listing candidates as `kind:id`.
@@ -55,6 +62,7 @@ Claude Desktop / Claude Code configuration:
 
 - `cmd/uex-mcp` - entry point: flags, token loading, stdio transport
 - `internal/uex` - API client: envelope decoding, TTL cache, rate limiter
+- `internal/scwiki` - Star Citizen Wiki API client for blueprints
 - `internal/refdata` - name-to-ID index over locations, terminals, commodities, vehicles
 - `internal/tools` - one file per MCP tool
 
@@ -62,5 +70,7 @@ Responses are cached for the lifetimes UEX documents (30 minutes for prices
 and routes, 12 hours for reference data), and requests are capped at 100 per
 minute, under the API's limit of 120.
 
-Data is community-reported and comes with no warranty; see the
-[UEX terms](https://uexcorp.space/about/terms).
+UEX data is community-reported and comes with no warranty; see the
+[UEX terms](https://uexcorp.space/about/terms). The Star Citizen Wiki API asks
+public projects to credit api.star-citizen.wiki and states that commercial use
+is not permitted.

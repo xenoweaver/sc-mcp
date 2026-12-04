@@ -15,13 +15,14 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/xenoweaver/sc-mcp/internal/refdata"
+	"github.com/xenoweaver/sc-mcp/internal/scwiki"
 	"github.com/xenoweaver/sc-mcp/internal/tools"
 	"github.com/xenoweaver/sc-mcp/internal/uex"
 )
 
 const (
 	appName = "Mabinigion"
-	version = "0.1.0"
+	version = "0.2.0"
 )
 
 func main() {
@@ -32,6 +33,7 @@ func main() {
 	baseURL := flag.String("base-url", envOr("UEX_BASE_URL", uex.DefaultBaseURL), "UEX API base URL")
 	tokenFile := flag.String("token-file", os.Getenv("UEX_TOKEN_FILE"),
 		"file holding the UEX bearer token (default: .bearer in the working directory, then beside the executable)")
+	wikiURL := flag.String("wiki-url", envOr("SCWIKI_BASE_URL", scwiki.DefaultBaseURL), "Star Citizen Wiki API base URL (blueprints)")
 	flag.Parse()
 
 	token, source := loadToken(*tokenFile)
@@ -41,16 +43,15 @@ func main() {
 		log.Printf("using UEX token from %s", source)
 	}
 
-	client := uex.New(uex.Options{
-		BaseURL:   *baseURL,
-		Token:     token,
-		UserAgent: fmt.Sprintf("%s/%s (uex-mcp)", appName, version),
-	})
+	userAgent := fmt.Sprintf("%s/%s (uex-mcp)", appName, version)
+	client := uex.New(uex.Options{BaseURL: *baseURL, Token: token, UserAgent: userAgent})
+	// The wiki API is a separate service: it never receives the UEX token.
+	wiki := scwiki.New(*wikiURL, userAgent, nil)
 	server := mcp.NewServer(
 		&mcp.Implementation{Name: "uex-mcp", Title: "UEX Star Citizen trade data", Version: version},
 		&mcp.ServerOptions{Instructions: tools.Instructions},
 	)
-	tools.Register(server, &tools.Deps{Client: client, Ref: refdata.New(client)})
+	tools.Register(server, &tools.Deps{Client: client, Ref: refdata.New(client), Wiki: wiki})
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()

@@ -254,6 +254,7 @@ type TerminalPrice struct {
 	DateModified  int64   `json:"date_modified"`
 	CommodityName string  `json:"commodity_name"`
 	ItemName      string  `json:"item_name"`
+	ItemUUID      string  `json:"item_uuid"`
 	TerminalName  string  `json:"terminal_name"`
 }
 

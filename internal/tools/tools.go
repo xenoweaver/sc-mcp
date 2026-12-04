@@ -11,18 +11,21 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/xenoweaver/sc-mcp/internal/refdata"
+	"github.com/xenoweaver/sc-mcp/internal/scwiki"
 	"github.com/xenoweaver/sc-mcp/internal/uex"
 )
 
 // Instructions is sent to clients as the server's usage guidance.
 const Instructions = `Star Citizen trade data from UEX (uexcorp.space). Prices are community-reported estimates, not live game values.
 Tools accept names (e.g. "Area 18", "Laranite", "CRU-L1") wherever a commodity or location is expected. If a name is ambiguous the error lists candidates as kind:id (e.g. "terminal:12"); pass that form back. Use uex_search to explore names.
-Prices are in aUEC per SCU. "Buy" always means the player buying from a terminal, "sell" the player selling to it.`
+Prices are in aUEC per SCU. "Buy" always means the player buying from a terminal, "sell" the player selling to it.
+Crafting blueprints (sc_blueprints, sc_blueprint_details) come from the Star Citizen Wiki API (api.star-citizen.wiki), taken from game files; credit it when presenting blueprint data. Their costs are estimates from UEX prices.`
 
 // Deps are the services tools depend on.
 type Deps struct {
 	Client *uex.Client
 	Ref    *refdata.Index
+	Wiki   *scwiki.Client
 }
 
 // Register adds all tools to s.
@@ -126,6 +129,23 @@ func Register(s *mcp.Server, d *Deps) {
 		Description: "Current live and PTU game versions known to UEX, whether the server is authenticated, and how much reference data is loaded.",
 		Annotations: readOnly(),
 	}, d.status)
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:  "sc_blueprints",
+		Title: "Search crafting blueprints",
+		Description: "Search Star Citizen crafting blueprints by crafted item name, by ingredient (what can I craft with X?) " +
+			"or by item type. Returns ingredients, craft time and how many missions unlock each blueprint.",
+		Annotations: readOnly(),
+	}, d.blueprints)
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:  "sc_blueprint_details",
+		Title: "Crafting blueprint details",
+		Description: "Full details of one crafting blueprint: ingredients by slot with estimated material cost from UEX prices, " +
+			"the finished item's shop price for comparison, how material quality affects stats, the missions that unlock it, " +
+			"and what dismantling returns.",
+		Annotations: readOnly(),
+	}, d.blueprintDetails)
 }
 
 func readOnly() *mcp.ToolAnnotations {

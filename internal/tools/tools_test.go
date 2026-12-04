@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/xenoweaver/sc-mcp/internal/refdata"
+	"github.com/xenoweaver/sc-mcp/internal/scwiki"
 	"github.com/xenoweaver/sc-mcp/internal/uex"
 )
 
@@ -30,7 +31,9 @@ var fixtures = map[string]string{
 	"commodities_raw_prices_all": `[{"id_commodity":3,"id_terminal":30,"price_sell":2672,"commodity_name":"Gold (Ore)","terminal_name":"Ore Sales"},{"id_commodity":4,"id_terminal":30,"price_sell":99,"commodity_name":"Iron (Ore)","terminal_name":"Ore Sales"}]`,
 	"refineries_yields":          `[{"id_commodity":3,"id_terminal":30,"value":-5,"value_month":-4,"commodity_name":"Gold (Ore)","terminal_name":"Ore Sales"},{"id_commodity":4,"id_terminal":30,"value":7,"value_month":7,"commodity_name":"Iron (Ore)","terminal_name":"Ore Sales"}]`,
 	"refineries_methods":         `[{"name":"Cormack","code":"COR","rating_yield":1,"rating_cost":2,"rating_speed":3}]`,
-	"items_prices_all": `[{"id_item":1,"id_terminal":13,"price_buy":500,"item_name":"Venture Arms","terminal_name":"Cubby Blast"},
+	"items_prices_all": `[{"id_item":1,"id_terminal":13,"price_buy":500,"item_name":"Venture Arms","item_uuid":"item-arms","terminal_name":"Cubby Blast"},
+		{"id_item":1,"id_terminal":12,"price_buy":450,"item_name":"Venture Arms","item_uuid":"item-arms","terminal_name":"Cheaper Shop"},
+		{"id_item":9,"id_terminal":13,"price_buy":30,"item_name":"Hadanite","item_uuid":"item-had","terminal_name":"Gem Shop"},
 		{"id_item":2,"id_terminal":13,"price_buy":900,"item_name":"Venture Arms Rust","terminal_name":"Cubby Blast"},
 		{"id_item":3,"id_terminal":13,"price_buy":50,"price_sell":20,"item_name":"Venture Helmet","terminal_name":"Cubby Blast"}]`,
 	"vehicles_purchases_prices": `[{"id_terminal":13,"price_buy":5000000,"terminal_name":"Astro","star_system_name":"Stanton","planet_name":"ArcCorp","city_name":"Area 18"}]`,
@@ -39,7 +42,7 @@ var fixtures = map[string]string{
 	"fuel_prices_all":           `[{"id_commodity":87,"id_terminal":31,"price_buy":1800,"commodity_name":"Quantum Fuel","terminal_name":"Landing Services"},{"id_commodity":88,"id_terminal":31,"price_buy":300,"commodity_name":"Hydrogen Fuel","terminal_name":"Landing Services"}]`,
 	"terminals_distances":       `{"orbit_name_origin":"ArcCorp","orbit_name_destination":"MicroTech","distance":"59"}`,
 	"game_versions":             `{"live":"4.10.3","ptu":"5.0.0"}`,
-	"commodities":               `[{"id":1,"name":"Agricium","code":"AGRI","slug":"agricium","kind":"Metal","is_available":1},{"id":2,"name":"Agricultural Supplies","code":"AGRS","slug":"agricultural-supplies","kind":"Agricultural","is_available":1},{"id":33,"name":"Gold","code":"GOLD","kind":"Metal","is_available":1},{"id":3,"name":"Gold (Ore)","code":"GOLD","kind":"Metal","is_raw":1,"is_available":1},{"id":4,"name":"Iron (Ore)","code":"IRON","kind":"Metal","is_raw":1,"is_available":1}]`,
+	"commodities":               `[{"id":1,"name":"Agricium","code":"AGRI","slug":"agricium","kind":"Metal","is_available":1,"price_buy":8000},{"id":2,"name":"Agricultural Supplies","code":"AGRS","slug":"agricultural-supplies","kind":"Agricultural","is_available":1},{"id":33,"name":"Gold","code":"GOLD","kind":"Metal","is_available":1},{"id":3,"name":"Gold (Ore)","code":"GOLD","kind":"Metal","is_raw":1,"is_available":1},{"id":4,"name":"Iron (Ore)","code":"IRON","kind":"Metal","is_raw":1,"is_available":1}]`,
 	"terminals": `[
 		{"id":12,"id_star_system":68,"id_planet":4,"id_city":1,"name":"TDD - Area 18","nickname":"Area 18","code":"TDA18","type":"commodity","is_available":1,"star_system_name":"Stanton","planet_name":"ArcCorp","city_name":"Area 18"},
 		{"id":13,"id_star_system":68,"id_planet":4,"id_city":1,"name":"Cubby Blast - Area 18","code":"CUBBY","type":"item","is_available":1,"star_system_name":"Stanton","planet_name":"ArcCorp","city_name":"Area 18"},
@@ -95,7 +98,9 @@ func newSession(t *testing.T) (*mcp.ClientSession, *[]string) {
 
 	client := uex.New(uex.Options{BaseURL: api.URL})
 	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0"}, nil)
-	Register(server, &Deps{Client: client, Ref: refdata.New(client)})
+	wikiAPI := httptest.NewServer(http.HandlerFunc(wikiHandler))
+	t.Cleanup(wikiAPI.Close)
+	Register(server, &Deps{Client: client, Ref: refdata.New(client), Wiki: scwiki.New(wikiAPI.URL, "", nil)})
 
 	ctx := context.Background()
 	st, ct := mcp.NewInMemoryTransports()
@@ -136,8 +141,8 @@ func TestToolsListed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Tools) != 13 {
-		t.Fatalf("want 13 tools, got %d", len(res.Tools))
+	if len(res.Tools) != 15 {
+		t.Fatalf("want 15 tools, got %d", len(res.Tools))
 	}
 	for _, tool := range res.Tools {
 		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
@@ -296,10 +301,10 @@ func TestItemPrices(t *testing.T) {
 	if msg := call(t, cs, "uex_item_prices", map[string]any{"item": "venture arms"}, &out); msg != "" {
 		t.Fatal(msg)
 	}
-	if out.Total != 1 || out.Prices[0].BuyPrice != 500 || len(out.ItemsMatched) != 1 {
+	if out.Total != 2 || out.Prices[0].BuyPrice != 450 || len(out.ItemsMatched) != 1 {
 		t.Errorf("exact item: %+v", out)
 	}
-	if msg := call(t, cs, "uex_item_prices", map[string]any{"item": "venture"}, &out); msg != "" || out.Total != 3 || len(out.ItemsMatched) != 3 {
+	if msg := call(t, cs, "uex_item_prices", map[string]any{"item": "venture"}, &out); msg != "" || out.Total != 4 || len(out.ItemsMatched) != 3 {
 		t.Errorf("partial item: %q %+v", msg, out)
 	}
 	args := map[string]any{"item": "venture", "side": "sell", "location": "ArcCorp"}
