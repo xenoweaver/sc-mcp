@@ -75,3 +75,8 @@ UEX data is community-reported and comes with no warranty; see the
 [UEX terms](https://uexcorp.space/about/terms). The Star Citizen Wiki API asks
 public projects to credit api.star-citizen.wiki and states that commercial use
 is not permitted.
+
+## Licence
+
+The code is released under the [MIT Licence](LICENSE). The data it serves is
+not: it remains subject to the UEX and Star Citizen Wiki terms above.
