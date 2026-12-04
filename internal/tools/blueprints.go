@@ -142,10 +142,25 @@ type QualityEffect struct {
 }
 
 type UnlockMission struct {
-	Title  string  `json:"title"`
-	Type   string  `json:"type,omitempty"`
-	Chance float64 `json:"chance" jsonschema:"probability the mission awards the blueprint, 0 to 1"`
+	Title            string   `json:"title"`
+	Type             string   `json:"type,omitempty" jsonschema:"mission type, e.g. Mercenary"`
+	Giver            string   `json:"giver,omitempty" jsonschema:"who offers the mission"`
+	Legality         string   `json:"legality,omitempty" jsonschema:"Legal or Illegal"`
+	RequiredStanding string   `json:"required_standing,omitempty" jsonschema:"minimum reputation rank needed to be offered the mission"`
+	Systems          []string `json:"systems,omitempty" jsonschema:"star systems the mission is offered in"`
+	Locations        []string `json:"locations,omitempty" jsonschema:"places the mission is available around"`
+	Site             string   `json:"site,omitempty" jsonschema:"where the objective takes place, as named in the mission text"`
+	Enemies          string   `json:"enemies,omitempty" jsonschema:"expected number of hostiles"`
+	Shareable        bool     `json:"shareable,omitempty" jsonschema:"whether the mission can be shared with a party"`
+	EstimatedMinutes float64  `json:"estimated_minutes,omitempty"`
+	Rewards          []string `json:"rewards,omitempty" jsonschema:"other rewards besides blueprints"`
+	Chance           float64  `json:"chance" jsonschema:"probability, 0 to 1, that the mission awards from the blueprint pool containing this blueprint"`
+	PoolSize         int      `json:"blueprint_pool_size,omitempty" jsonschema:"number of blueprints in that pool; the data does not say whether the mission awards all of them or picks one"`
+	URL              string   `json:"url,omitempty"`
 }
+
+// maxMissionLookups bounds the extra requests one blueprint lookup makes.
+const maxMissionLookups = 8
 
 type BlueprintDetailsOutput struct {
 	Name              string          `json:"name" jsonschema:"the crafted item"`
@@ -161,6 +176,7 @@ type BlueprintDetailsOutput struct {
 	ShopTerminal      string          `json:"shop_terminal,omitempty"`
 	QualityEffects    []QualityEffect `json:"quality_effects,omitempty" jsonschema:"how material quality in each slot changes the item's stats"`
 	UnlockingMissions []UnlockMission `json:"unlocking_missions,omitempty"`
+	MissionsNote      string          `json:"missions_note,omitempty"`
 	DismantleReturns  []string        `json:"dismantle_returns,omitempty" jsonschema:"materials recovered by dismantling the item"`
 	GameVersion       string          `json:"game_version,omitempty"`
 	URL               string          `json:"url,omitempty"`
@@ -221,8 +237,18 @@ func (d *Deps) blueprintDetails(ctx context.Context, _ *mcp.CallToolRequest, in 
 		out.ShopPrice, out.ShopTerminal = offer.PriceBuy, offer.TerminalName
 	}
 
-	for _, m := range b.UnlockingMissions {
-		out.UnlockingMissions = append(out.UnlockingMissions, UnlockMission{Title: m.Title, Type: m.RewardScope, Chance: m.Chance})
+	for i, m := range b.UnlockingMissions {
+		um := UnlockMission{Title: m.Title, Type: m.RewardScope, Chance: m.Chance, URL: m.WebURL}
+		if id := m.UUID(); id != "" && i < maxMissionLookups {
+			// Mission details are a best effort; the title alone is still useful.
+			if md, err := d.Wiki.Mission(ctx, id); err == nil {
+				fillMission(&um, md, b)
+			}
+		}
+		out.UnlockingMissions = append(out.UnlockingMissions, um)
+	}
+	if n := len(b.UnlockingMissions); n > maxMissionLookups {
+		out.MissionsNote = fmt.Sprintf("Giver and location are shown for the first %d of %d missions.", maxMissionLookups, n)
 	}
 	for _, r := range b.DismantleReturns {
 		qty, unit := ingredientQty(r)
@@ -232,6 +258,67 @@ func (d *Deps) blueprintDetails(ctx context.Context, _ *mcp.CallToolRequest, in 
 		out.DismantleReturns = append(out.DismantleReturns, strings.TrimSpace(fmt.Sprintf("%g %s", qty, unit))+" "+r.Name)
 	}
 	return nil, out, nil
+}
+
+// fillMission adds the giver, requirements and location of a mission.
+func fillMission(um *UnlockMission, md *scwiki.MissionDetail, b *scwiki.BlueprintDetail) {
+	um.Giver, um.Legality, um.Shareable = md.Giver, md.LegalityLabel, md.Shareable
+	if md.MissionType != "" {
+		um.Type = md.MissionType
+	}
+	if um.Giver == "" && md.Faction != nil {
+		um.Giver = md.Faction.Name
+	}
+	um.Systems, um.EstimatedMinutes = md.StarSystems, md.TimeToComplete
+	if s := md.MinStanding; s != nil && s.Name != "" {
+		um.RequiredStanding = s.Name
+		if md.Prerequisite != nil && md.Prerequisite.Faction != "" {
+			um.RequiredStanding += " with " + md.Prerequisite.Faction
+		}
+		um.RequiredStanding += fmt.Sprintf(" (%g reputation)", s.MinReputation)
+	}
+	seen := map[string]bool{}
+	for _, l := range md.MergedLocations["Availability"] {
+		label := l.Name
+		if l.Type != "" {
+			label += " (" + l.Type + ")"
+		}
+		if l.Name == "" || seen[label] {
+			continue
+		}
+		seen[label] = true
+		if len(um.Locations) == 8 {
+			um.Locations = append(um.Locations, fmt.Sprintf("and %d more", len(md.MergedLocations["Availability"])-8))
+			break
+		}
+		um.Locations = append(um.Locations, label)
+	}
+	um.Site = strings.Join(md.Tokens["Location"], ", ")
+	switch {
+	case md.EnemyCountMax > md.EnemyCountMin:
+		um.Enemies = fmt.Sprintf("%g-%g", md.EnemyCountMin, md.EnemyCountMax)
+	case md.EnemyCountMax > 0:
+		um.Enemies = fmt.Sprintf("%g", md.EnemyCountMax)
+	}
+	switch {
+	case md.RewardMin > 0 && md.RewardMax > md.RewardMin:
+		um.Rewards = append(um.Rewards, strings.TrimSpace(fmt.Sprintf("%g-%g %s", md.RewardMin, md.RewardMax, md.RewardCurrency)))
+	case md.RewardMax > 0:
+		um.Rewards = append(um.Rewards, strings.TrimSpace(fmt.Sprintf("%g %s", md.RewardMax, md.RewardCurrency)))
+	}
+	for _, r := range md.RewardItems {
+		um.Rewards = append(um.Rewards, fmt.Sprintf("%g %s", r.Amount, r.Name))
+	}
+	for _, pool := range md.Blueprints {
+		for _, it := range pool.Items {
+			if (it.UUID != "" && it.UUID == b.OutputItemUUID) || strings.EqualFold(it.Name, b.OutputName) {
+				um.PoolSize, um.Chance = len(pool.Items), pool.DropChance
+			}
+		}
+	}
+	if md.WebURL != "" {
+		um.URL = md.WebURL
+	}
 }
 
 // findBlueprint resolves a name or UUID to one blueprint UUID.

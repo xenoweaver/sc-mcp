@@ -19,7 +19,7 @@ import (
 const Instructions = `Star Citizen trade data from UEX (uexcorp.space). Prices are community-reported estimates, not live game values.
 Tools accept names (e.g. "Area 18", "Laranite", "CRU-L1") wherever a commodity or location is expected. If a name is ambiguous the error lists candidates as kind:id (e.g. "terminal:12"); pass that form back. Use uex_search to explore names.
 Prices are in aUEC per SCU. "Buy" always means the player buying from a terminal, "sell" the player selling to it.
-Crafting blueprints (sc_blueprints, sc_blueprint_details) come from the Star Citizen Wiki API (api.star-citizen.wiki), taken from game files; credit it when presenting blueprint data. Their costs are estimates from UEX prices.`
+Crafting blueprints and missions (sc_blueprints, sc_blueprint_details, sc_missions) come from the Star Citizen Wiki API (api.star-citizen.wiki), taken from game files; credit it when presenting that data. Their costs are estimates from UEX prices.`
 
 // Deps are the services tools depend on.
 type Deps struct {
@@ -146,6 +146,15 @@ func Register(s *mcp.Server, d *Deps) {
 			"and what dismantling returns.",
 		Annotations: readOnly(),
 	}, d.blueprintDetails)
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:  "sc_missions",
+		Title: "Search missions",
+		Description: "Search Star Citizen missions by who gives them, star system, title text, legality, or the crafting blueprints " +
+			"they award (e.g. which missions give a gatling blueprint, or what blueprints a given contractor's missions award). " +
+			"Returns requirements, enemy counts and blueprint rewards.",
+		Annotations: readOnly(),
+	}, d.missions)
 }
 
 func readOnly() *mcp.ToolAnnotations {

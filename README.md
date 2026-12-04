@@ -4,7 +4,7 @@ A [Model Context Protocol](https://modelcontextprotocol.io) server for the
 [UEX Corp API 2.0](https://uexcorp.space/api/documentation/), giving an AI
 assistant Star Citizen trade data. Read-only, stdio transport.
 
-Crafting blueprints come from a second source, the
+Crafting blueprints and missions come from a second source, the
 [Star Citizen Wiki API](https://api.star-citizen.wiki) (data from game files,
 no key needed). Blueprint costs are estimated by joining its item UUIDs and
 commodity names to UEX prices.
@@ -27,7 +27,8 @@ commodity names to UEX prices.
 | `uex_distances` | Distance in gigametres between two locations |
 | `uex_status` | Game versions, authentication state and reference data counts |
 | `sc_blueprints` | Search crafting blueprints by crafted item, ingredient or item type |
-| `sc_blueprint_details` | One blueprint: ingredients by slot, estimated material cost, quality effects, unlocking missions |
+| `sc_blueprint_details` | One blueprint: ingredients by slot, estimated material cost, quality effects, and the missions that unlock it with their giver and location |
+| `sc_missions` | Search missions by giver, system, title text, legality or the blueprints they award |
 
 Every tool accepts names ("Area 18", "Laranite", "CRU-L1"). Ambiguous names
 return an error listing candidates as `kind:id`.

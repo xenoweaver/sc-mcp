@@ -141,8 +141,8 @@ func TestToolsListed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Tools) != 15 {
-		t.Fatalf("want 15 tools, got %d", len(res.Tools))
+	if len(res.Tools) != 16 {
+		t.Fatalf("want 16 tools, got %d", len(res.Tools))
 	}
 	for _, tool := range res.Tools {
 		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
