@@ -482,37 +482,14 @@ func (d *Deps) shipLoadout(ctx context.Context, _ *mcp.CallToolRequest, in ShipL
 	return nil, out, nil
 }
 
-// ---- sc_item_stats ----
-
-type ItemStatsInput struct {
-	Item string `json:"item" jsonschema:"ship weapon or component name, or enough of it to identify one, e.g. 'Mantis GT-220' or 'VaporBlock'"`
-	Size int    `json:"size,omitempty" jsonschema:"size wanted, for the few names shared by items of different sizes"`
-}
-
-type ItemStatsOutput struct {
-	ItemStats
-	URL    string `json:"url,omitempty"`
-	Source string `json:"source"`
-}
-
-func (d *Deps) itemStats(ctx context.Context, _ *mcp.CallToolRequest, in ItemStatsInput) (*mcp.CallToolResult, ItemStatsOutput, error) {
-	out := ItemStatsOutput{Source: loadoutSource}
-	it, err := d.resolveItem(ctx, in.Item, scwiki.Num(in.Size), scwiki.Num(in.Size))
-	if err != nil {
-		return nil, out, err
-	}
-	out.ItemStats, out.URL = statsOf(it), it.WebURL
-	return nil, out, nil
-}
-
 // ---- sc_components ----
 
 type ComponentsInput struct {
-	Type  string `json:"type" jsonschema:"weapon, power plant, cooler, shield, quantum drive, radar or missile"`
+	Type  string `json:"type,omitempty" jsonschema:"weapon, power plant, cooler, shield, quantum drive, radar or missile. Required unless query names an item"`
 	Size  int    `json:"size,omitempty" jsonschema:"only this size, e.g. 3; strongly recommended"`
 	Class string `json:"class,omitempty" jsonschema:"Stealth, Military, Civilian, Competition or Industrial (components, not weapons)"`
 	Grade string `json:"grade,omitempty" jsonschema:"A, B, C or D"`
-	Query string `json:"query,omitempty" jsonschema:"words that must appear in the name or weapon type, e.g. 'gatling', 'laser repeater' or 'ballistic'"`
+	Query string `json:"query,omitempty" jsonschema:"words that must appear in the name or weapon type, e.g. 'gatling', 'laser repeater', 'ballistic', or an item name such as 'VaporBlock' to get that item's statistics"`
 	Limit int    `json:"limit,omitempty" jsonschema:"maximum items (default 25, max 100)"`
 }
 
@@ -525,11 +502,20 @@ type ComponentsOutput struct {
 
 func (d *Deps) components(ctx context.Context, _ *mcp.CallToolRequest, in ComponentsInput) (*mcp.CallToolResult, ComponentsOutput, error) {
 	out := ComponentsOutput{Items: []ItemStats{}, Source: loadoutSource}
-	typ, ok := componentTypes[strings.ToLower(strings.TrimSpace(in.Type))]
-	if !ok {
-		return nil, out, fmt.Errorf("unknown type %q (use weapon, power plant, cooler, shield, quantum drive, radar or missile)", in.Type)
+	typ := ""
+	q := url.Values{}
+	if t := strings.ToLower(strings.TrimSpace(in.Type)); t != "" {
+		var ok bool
+		if typ, ok = componentTypes[t]; !ok {
+			return nil, out, fmt.Errorf("unknown type %q (use weapon, power plant, cooler, shield, quantum drive, radar or missile)", in.Type)
+		}
+		q.Set("filter[type]", typ)
+	} else if strings.TrimSpace(in.Query) == "" {
+		return nil, out, fmt.Errorf("give a type, or a query naming an item")
+	} else {
+		// No type: look the words up by name across all ship items.
+		q.Set("filter[query]", strings.TrimSpace(in.Query))
 	}
-	q := url.Values{"filter[type]": {typ}}
 	if in.Size > 0 {
 		q.Set("filter[size]", strconv.Itoa(in.Size))
 	}
@@ -548,7 +534,7 @@ func (d *Deps) components(ctx context.Context, _ *mcp.CallToolRequest, in Compon
 	for i := range rows {
 		it := &rows[i]
 		key := it.Name + "|" + strconv.Itoa(int(it.Size))
-		if seen[key] || (grade != "" && !strings.EqualFold(string(it.Grade), grade)) ||
+		if seen[key] || (typ == "" && !shipItemTypes[it.Type]) || (grade != "" && !strings.EqualFold(string(it.Grade), grade)) ||
 			(class != "" && !strings.EqualFold(string(it.Class), class)) || (in.Size > 0 && int(it.Size) != in.Size) {
 			continue
 		}
@@ -618,8 +604,6 @@ type LoadoutTotals struct {
 	PowerGeneration float64            `json:"power_generation" jsonschema:"power segments from all power plants"`
 	PowerDraw       float64            `json:"power_draw" jsonschema:"power segments wanted by the listed parts at full power; the ship's other systems draw more"`
 	CoolantGen      float64            `json:"coolant_generation"`
-	EMNominal       float64            `json:"em_nominal" jsonschema:"sum of every listed part's maximum EM emission times the hull's armor factor"`
-	IRNominal       float64            `json:"ir_nominal" jsonschema:"sum of every listed part's IR emission times the hull's armor factor"`
 }
 
 type LoadoutOutput struct {
@@ -628,7 +612,8 @@ type LoadoutOutput struct {
 	Problems   []string      `json:"problems,omitempty" jsonschema:"parts that do not fit; totals still include them"`
 	Totals     LoadoutTotals `json:"totals"`
 	Stock      LoadoutTotals `json:"stock_totals" jsonschema:"the same totals for the ship's stock loadout, for comparison"`
-	Notes      []string      `json:"notes,omitempty"`
+	ArmorEM    float64       `json:"armor_em_factor,omitempty" jsonschema:"hull multiplier applied to each part's EM emission"`
+	ArmorIR    float64       `json:"armor_ir_factor,omitempty" jsonschema:"hull multiplier applied to each part's IR emission"`
 	Cost       float64       `json:"cost,omitempty" jsonschema:"aUEC to buy the changed parts at their cheapest reported shop price"`
 	NotForSale []string      `json:"not_for_sale,omitempty" jsonschema:"changed parts no shop sells; check sc_blueprint_details"`
 	Source     string        `json:"source"`
@@ -640,7 +625,7 @@ type fitted struct {
 	changed bool
 }
 
-func totalsOf(parts []fitted, emFactor, irFactor float64) LoadoutTotals {
+func totalsOf(parts []fitted) LoadoutTotals {
 	var t LoadoutTotals
 	t.DPSByDamageType = map[string]float64{}
 	for _, p := range parts {
@@ -662,14 +647,12 @@ func totalsOf(parts []fitted, emFactor, irFactor float64) LoadoutTotals {
 		t.PowerGeneration += s.PowerGeneration
 		t.PowerDraw += s.PowerDraw
 		t.CoolantGen += s.CoolantGen
-		t.EMNominal += s.EM * emFactor
-		t.IRNominal += s.IR * irFactor
 	}
 	for k, v := range t.DPSByDamageType {
 		t.DPSByDamageType[k] = math.Round(v*10) / 10
 	}
 	for _, f := range []*float64{&t.DPS, &t.SustainedDPS, &t.Alpha, &t.ShieldHP, &t.ShieldRegen, &t.PowerGeneration,
-		&t.PowerDraw, &t.CoolantGen, &t.EMNominal, &t.IRNominal} {
+		&t.PowerDraw, &t.CoolantGen} {
 		*f = math.Round(*f*10) / 10
 	}
 	return t
@@ -797,7 +780,6 @@ func (d *Deps) loadout(ctx context.Context, _ *mcp.CallToolRequest, in LoadoutIn
 
 	// Group identical parts for output.
 	idx := map[string]int{}
-	speeds := map[string]float64{}
 	for _, f := range custom {
 		if f.item == nil {
 			continue
@@ -820,40 +802,9 @@ func (d *Deps) loadout(ctx context.Context, _ *mcp.CallToolRequest, in LoadoutIn
 				out.NotForSale = append(out.NotForSale, f.item.Name)
 			}
 		}
-		if sp := float64(f.item.Ammunition.V.Speed); f.item.Type == "WeaponGun" && sp > 0 {
-			speeds[f.item.Name] = sp
-		}
 	}
 
-	em, ir := float64(v.Armor.V.EM), float64(v.Armor.V.IR)
-	if em == 0 {
-		em = 1
-	}
-	if ir == 0 {
-		ir = 1
-	}
-	out.Totals, out.Stock = totalsOf(custom, em, ir), totalsOf(stock, em, ir)
-
-	if len(speeds) > 1 {
-		lo, hi := math.Inf(1), 0.0
-		var parts []string
-		for n, s := range speeds {
-			lo, hi = math.Min(lo, s), math.Max(hi, s)
-			parts = append(parts, fmt.Sprintf("%s %.0f m/s", n, s))
-		}
-		sort.Strings(parts)
-		if hi/lo > 1.05 {
-			out.Notes = append(out.Notes, fmt.Sprintf("Projectile speeds differ by %.0f%% (%s), so the guns need separate lead indicators.",
-				(hi/lo-1)*100, strings.Join(parts, ", ")))
-		} else {
-			out.Notes = append(out.Notes, "Projectile speeds are within 5% of each other, so the lead indicators nearly overlap.")
-		}
-	}
-	for _, p := range out.Parts {
-		if p.Ammo > 0 && p.Slot == "gun" && p.RPM > 0 {
-			out.Notes = append(out.Notes, fmt.Sprintf("%s carries %.0f rounds: about %.0f seconds of continuous fire.", p.Name, p.Ammo, p.Ammo/p.RPM*60))
-		}
-	}
-	out.Notes = append(out.Notes, "em_nominal and ir_nominal are simple sums for comparing builds; in-game signature also depends on power allocation, so stock values differ from the ship's listed emissions.")
+	out.ArmorEM, out.ArmorIR = float64(v.Armor.V.EM), float64(v.Armor.V.IR)
+	out.Totals, out.Stock = totalsOf(custom), totalsOf(stock)
 	return nil, out, nil
 }

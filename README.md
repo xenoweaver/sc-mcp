@@ -31,9 +31,8 @@ commodity names to UEX prices.
 | `sc_blueprint_details` | One blueprint: ingredients by slot, estimated material cost, quality effects, and the missions that unlock it with their giver and location |
 | `sc_missions` | Search missions by giver, system, title text, legality or the blueprints they award |
 | `sc_ship_loadout` | A ship's weapon hardpoints and component slots with sizes, stock fit, damage, shields and emission signature |
-| `sc_item_stats` | One ship weapon or component: size, grade, class, damage, projectile speed, shield, power, quantum and emission figures |
-| `sc_components` | List weapons or components by type, size, class (e.g. Stealth), grade or words, with comparable statistics |
-| `sc_loadout` | Fit chosen guns and components to a ship: fit problems, totals against stock, and purchase cost |
+| `sc_components` | Statistics and prices of ship weapons and components, listed by type, size, class (e.g. Stealth), grade or words, or looked up by name |
+| `sc_loadout` | Fit chosen guns and components to a ship: what does not fit, totals beside stock, and purchase cost |
 
 Every tool accepts names ("Area 18", "Laranite", "CRU-L1"). Ambiguous names
 return an error listing candidates as `kind:id`.
@@ -76,9 +75,8 @@ Responses are cached for the lifetimes UEX documents (30 minutes for prices
 and routes, 12 hours for reference data), and requests are capped at 100 per
 minute, under the API's limit of 120.
 
-The emission totals from `sc_loadout` are simple sums of each part's maximum
-emission times the hull's armor factor. They compare builds; they are not the
-in-game signature, which also depends on power allocation.
+The server is meant to sit behind an AI model, so tools return data and leave
+planning, comparison and commentary to the model.
 
 UEX data is community-reported and comes with no warranty; see the
 [UEX terms](https://uexcorp.space/about/terms). The Star Citizen Wiki API asks

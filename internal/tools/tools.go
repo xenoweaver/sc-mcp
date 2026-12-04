@@ -167,26 +167,19 @@ func Register(s *mcp.Server, d *Deps) {
 	}, d.shipLoadout)
 
 	mcp.AddTool(s, &mcp.Tool{
-		Name:  "sc_item_stats",
-		Title: "Ship weapon or component statistics",
-		Description: "Statistics of one ship weapon or component: size, grade, class, damage, projectile speed, shield, power, " +
-			"quantum and emission figures as they apply, and the cheapest shop price.",
-		Annotations: readOnly(),
-	}, d.itemStats)
-
-	mcp.AddTool(s, &mcp.Tool{
 		Name:  "sc_components",
-		Title: "Search ship weapons and components",
-		Description: "List ship weapons or components of a type, filtered by size, class (e.g. Stealth), grade or words " +
-			"(e.g. size 3 gatlings, size 1 stealth coolers), with comparable statistics and prices.",
+		Title: "Ship weapon and component statistics",
+		Description: "Statistics and prices of ship weapons and components: size, grade, class, damage, projectile speed, ammo, " +
+			"shield, power, quantum and emission figures as they apply. List a type filtered by size, class (e.g. Stealth), " +
+			"grade or words (e.g. size 3 gatlings, size 1 stealth coolers), or give just a query naming one item.",
 		Annotations: readOnly(),
 	}, d.components)
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:  "sc_loadout",
-		Title: "Evaluate a ship loadout",
-		Description: "Fit chosen guns and components to a ship and total the result: fit problems, damage by type, shields, " +
-			"power, nominal emissions and purchase cost, alongside the stock loadout for comparison. Unspecified slots keep stock parts.",
+		Title: "Fit a ship loadout",
+		Description: "Fit chosen guns and components to a ship: reports parts that do not fit, each part's statistics, and totals " +
+			"for damage, shields, power and cooling beside the stock loadout, plus purchase cost. Unspecified slots keep stock parts.",
 		Annotations: readOnly(),
 	}, d.loadout)
 }

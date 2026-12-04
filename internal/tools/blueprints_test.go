@@ -223,26 +223,26 @@ func TestShipLoadout(t *testing.T) {
 	}
 }
 
-func TestItemStatsAndComponents(t *testing.T) {
+func TestComponents(t *testing.T) {
 	cs, _ := newSession(t)
-	var it ItemStatsOutput
-	// The plain name wins over the special edition.
-	if msg := call(t, cs, "sc_item_stats", map[string]any{"item": "mantis gt-220", "size": 3}, &it); msg != "" {
+	var out ComponentsOutput
+	// A query alone looks an item up by name, across types and sizes.
+	if msg := call(t, cs, "sc_components", map[string]any{"query": "mantis gt-220", "size": 3}, &out); msg != "" {
 		t.Fatal(msg)
 	}
-	if it.Name != "Mantis GT-220 Gatling" || it.Size != 3 || it.WeaponType != "Ballistic Gatling" || it.DPS != 853.3 ||
-		it.DamageType != "physical" || it.ProjectileSpeed != 1332 || it.Ammo != 4000 || it.Price != 24045 ||
+	// Sorted by name: the "Camo" edition comes first.
+	if it := out.Items[1]; out.Total != 2 || it.Name != "Mantis GT-220 Gatling" || it.Size != 3 || it.WeaponType != "Ballistic Gatling" ||
+		it.DPS != 853.3 || it.DamageType != "physical" || it.ProjectileSpeed != 1332 || it.Ammo != 4000 || it.Price != 24045 ||
 		it.PriceAt != "Orison Showroom" || !it.Craftable || it.EM != 36 {
-		t.Errorf("item: %+v", it)
+		t.Errorf("item: %+v", out.Items)
 	}
-	if msg := call(t, cs, "sc_item_stats", map[string]any{"item": "Mantis GT-220 Gatling"}, &it); !strings.Contains(msg, "exists in sizes 3, 6") {
-		t.Errorf("want size ambiguity error, got %q", msg)
+	if msg := call(t, cs, "sc_components", map[string]any{"query": "nothing"}, &out); msg != "" || out.Total != 0 {
+		t.Errorf("no match: %q %+v", msg, out)
 	}
-	if msg := call(t, cs, "sc_item_stats", map[string]any{"item": "nothing"}, &it); !strings.Contains(msg, "no item matches") {
-		t.Errorf("want no-match error, got %q", msg)
+	if msg := call(t, cs, "sc_components", map[string]any{}, &out); !strings.Contains(msg, "give a type") {
+		t.Errorf("want missing-input error, got %q", msg)
 	}
 
-	var out ComponentsOutput
 	if msg := call(t, cs, "sc_components", map[string]any{"type": "weapon", "query": "gatling"}, &out); msg != "" {
 		t.Fatal(msg)
 	}
@@ -280,15 +280,14 @@ func TestLoadout(t *testing.T) {
 	if tt.DPS != 1706.6 || tt.DPSByDamageType["physical"] != 1706.6 || st.DPS != 1000 || st.DPSByDamageType["energy"] != 1000 {
 		t.Errorf("dps: %+v / %+v", tt, st)
 	}
-	// EM: (2*36 + 3250 + 2*900) * 0.5 against (2*700 + 3250 + 2*1500) * 0.5.
-	if tt.EMNominal != 2561 || st.EMNominal != 3825 || tt.IRNominal != 3000 || st.IRNominal != 7000 || tt.PowerGeneration != 13 || tt.CoolantGen != 56 {
+	if out.ArmorEM != 0.5 || out.ArmorIR != 0.5 || tt.PowerGeneration != 13 || tt.CoolantGen != 56 || st.CoolantGen != 68 {
 		t.Errorf("totals: %+v / %+v", tt, st)
 	}
 	if out.Cost != 2*24045+2*61600 || len(out.NotForSale) != 0 {
 		t.Errorf("cost %v, not for sale %v", out.Cost, out.NotForSale)
 	}
 
-	// Mixed guns: speeds differ. An oversized gun and a wrong-type part are reported.
+	// An oversized gun and a wrong-type part are reported.
 	args = map[string]any{"ship": "Test Fighter", "weapons": []string{"1x Mantis GT-220", "Big Gatling"}, "cooler": "Mirage"}
 	if msg := call(t, cs, "sc_loadout", args, &out); !strings.Contains(msg, "no cooler matches") {
 		t.Errorf("want wrong-type error, got %q", msg)
@@ -299,9 +298,6 @@ func TestLoadout(t *testing.T) {
 	}
 	if len(out.Problems) != 1 || !strings.Contains(out.Problems[0], "Big Gatling is size 4") {
 		t.Errorf("problems: %v", out.Problems)
-	}
-	if !strings.Contains(strings.Join(out.Notes, " "), "separate lead indicators") {
-		t.Errorf("notes: %v", out.Notes)
 	}
 	if len(out.NotForSale) != 1 || out.NotForSale[0] != "Big Gatling" {
 		t.Errorf("not for sale: %v", out.NotForSale)
