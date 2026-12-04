@@ -66,6 +66,9 @@ type ItemStats struct {
 	QuantumSpool    float64 `json:"quantum_spool_s,omitempty"`
 	QuantumCooldown float64 `json:"quantum_cooldown_s,omitempty"`
 	QuantumFuelRate float64 `json:"quantum_fuel_rate,omitempty" jsonschema:"fuel used per distance; lower is better, compare between drives"`
+	RadarSensIR     float64 `json:"radar_sensitivity_ir,omitempty" jsonschema:"radar detection sensitivity to infrared signatures; higher detects further"`
+	RadarSensEM     float64 `json:"radar_sensitivity_em,omitempty"`
+	RadarSensCS     float64 `json:"radar_sensitivity_cross_section,omitempty"`
 	EM              float64 `json:"em,omitempty" jsonschema:"maximum electromagnetic emission; omitted when zero"`
 	IR              float64 `json:"ir,omitempty" jsonschema:"infrared emission; omitted when zero"`
 	PowerDraw       float64 `json:"power_draw,omitempty" jsonschema:"power segments used at full power"`
@@ -110,6 +113,9 @@ func statsOf(it *scwiki.Item) ItemStats {
 		j := q.V.StandardJump.V
 		s.QuantumSpeed, s.QuantumSpool, s.QuantumCooldown = r1(j.DriveSpeed/1e6), r1(j.SpoolUp), r1(j.Cooldown)
 		s.QuantumFuelRate = math.Round(float64(q.V.FuelRequirement)*1e5) / 1e5
+	}
+	if rs := it.Radar.V.Sensitivity; rs.Set {
+		s.RadarSensIR, s.RadarSensEM, s.RadarSensCS = float64(rs.V.IR), float64(rs.V.EM), float64(rs.V.CrossSection)
 	}
 	for _, p := range it.UEXPrices.V.Purchase {
 		if p.PriceBuy > 0 && (s.Price == 0 || float64(p.PriceBuy) < s.Price) {
@@ -585,6 +591,7 @@ type LoadoutInput struct {
 	Cooler       string   `json:"cooler,omitempty" jsonschema:"fit this cooler in every cooler slot"`
 	Shield       string   `json:"shield,omitempty" jsonschema:"fit this shield generator in every shield slot"`
 	QuantumDrive string   `json:"quantum_drive,omitempty" jsonschema:"fit this quantum drive"`
+	Radar        string   `json:"radar,omitempty" jsonschema:"fit this radar"`
 }
 
 type LoadoutPart struct {
@@ -737,7 +744,7 @@ func (d *Deps) loadout(ctx context.Context, _ *mcp.CallToolRequest, in LoadoutIn
 	}
 
 	// Components.
-	override := map[string]string{"PowerPlant": in.PowerPlant, "Cooler": in.Cooler, "Shield": in.Shield, "QuantumDrive": in.QuantumDrive}
+	override := map[string]string{"PowerPlant": in.PowerPlant, "Cooler": in.Cooler, "Shield": in.Shield, "QuantumDrive": in.QuantumDrive, "Radar": in.Radar}
 	for _, t := range slotTypes {
 		var repl *scwiki.Item
 		if name := strings.TrimSpace(override[t]); name != "" {

@@ -128,6 +128,13 @@ type Item struct {
 			SpoolUp    Num `json:"spool_up_time"`
 		}] `json:"standard_jump"`
 	}] `json:"quantum_drive"`
+	Radar Obj[struct {
+		Sensitivity Obj[struct {
+			IR           Num `json:"infrared"`
+			EM           Num `json:"electromagnetic"`
+			CrossSection Num `json:"cross_section"`
+		}] `json:"sensitivity"`
+	}] `json:"radar"`
 	Emission Obj[struct {
 		IR    Num `json:"ir"`
 		EMMax Num `json:"em_max"`

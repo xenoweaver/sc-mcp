@@ -139,7 +139,14 @@ const itemShield = `{"name":"Mirage","type":"Shield","type_label":"Shield","size
 // itemGatlingS6 shares its name with the size 3 gatling.
 const itemGatlingS6 = `{"name":"Mantis GT-220 Gatling","type":"WeaponGun","type_label":"Weapon Gun","size":6,"vehicle_weapon":{"type":"Ballistic Gatling","damage":{"burst":2800,"dps":{"physical":2800}}}}`
 
-var wikiItems = []string{itemCannon, itemGatlingS6, itemGatling, itemGatlingSkin, itemBigGun, itemCoolerStock, itemCoolerStealth, itemPower, itemShield}
+const itemRadarStock = `{"name":"Ecouter","type":"Radar","type_label":"Radar","size":1,"grade":"C","class":"Military",
+	"radar":{"sensitivity":{"infrared":0.8,"electromagnetic":0.8,"cross_section":0.8}},"emission":{"ir":0,"em_max":1800}}`
+
+const itemRadarStealth = `{"name":"Prophet","type":"Radar","type_label":"Radar","size":1,"grade":"A","class":"Stealth",
+	"radar":{"sensitivity":{"infrared":0.7,"electromagnetic":0.75,"cross_section":0.7}},"emission":{"ir":0,"em_max":1040},
+	"uex_prices":{"purchase":[{"price_buy":112000,"terminal_name":"Omega"}]}}`
+
+var wikiItems = []string{itemRadarStock, itemRadarStealth, itemCannon, itemGatlingS6, itemGatling, itemGatlingSkin, itemBigGun, itemCoolerStock, itemCoolerStealth, itemPower, itemShield}
 
 // wikiShip has two size 3 gun hardpoints, a missile rack, two coolers and a
 // power plant. Its hull halves EM and IR emissions.
@@ -156,7 +163,8 @@ const wikiShip = `{"name":"Test Fighter","role":"Stealth Fighter","version":"4.1
 		{"name":"seat","type":"Seat","editable":false,"sizes":{"min":1,"max":1},"equipped_item":null},
 		{"name":"cooler_left","type":"Cooler","editable":true,"sizes":{"min":1,"max":1},"equipped_item":` + itemCoolerStock + `},
 		{"name":"cooler_right","type":"Cooler","editable":true,"sizes":{"min":1,"max":1},"equipped_item":` + itemCoolerStock + `},
-		{"name":"power","type":"PowerPlant","editable":true,"sizes":{"min":1,"max":1},"equipped_item":` + itemPower + `}]}`
+		{"name":"power","type":"PowerPlant","editable":true,"sizes":{"min":1,"max":1},"equipped_item":` + itemPower + `},
+		{"name":"radar","type":"Radar","editable":true,"sizes":{"min":1,"max":1},"equipped_item":` + itemRadarStock + `}]}`
 
 // wikiHauler's guns sit on a gimbal and a two-gun remote turret in the port
 // tree, beside a tractor turret; its mounting positions list only the turrets.
@@ -210,7 +218,7 @@ func TestShipLoadout(t *testing.T) {
 		len(out.Weapons[2].Fitted) != 2 {
 		t.Errorf("weapons: %+v", out.Weapons)
 	}
-	if len(out.Components) != 2 || out.Components[0].Type != "power plant" || out.Components[1].Slots != 2 ||
+	if len(out.Components) != 3 || out.Components[2].Fitted != "Ecouter" || out.Components[0].Type != "power plant" || out.Components[1].Slots != 2 ||
 		out.Components[1].Fitted != "Bracer" || out.Components[1].Class != "Military" {
 		t.Errorf("components: %+v", out.Components)
 	}
@@ -264,15 +272,19 @@ func TestComponents(t *testing.T) {
 func TestLoadout(t *testing.T) {
 	cs, _ := newSession(t)
 	var out LoadoutOutput
-	args := map[string]any{"ship": "Test Fighter", "weapons": []string{"Mantis GT-220"}, "cooler": "VaporBlock"}
+	args := map[string]any{"ship": "Test Fighter", "weapons": []string{"Mantis GT-220"}, "cooler": "VaporBlock", "radar": "prophet"}
 	if msg := call(t, cs, "sc_loadout", args, &out); msg != "" {
 		t.Fatal(msg)
 	}
 	if len(out.Problems) != 0 {
 		t.Errorf("problems: %v", out.Problems)
 	}
-	// Gatling on both guns, two stealth coolers, stock power plant.
-	if len(out.Parts) != 3 || out.Parts[0].Count != 2 || !out.Parts[0].Changed || out.Parts[1].Slot != "power plant" || out.Parts[1].Changed ||
+	// Gatling on both guns, two stealth coolers, stock power plant, and the
+	// stealth radar with its sensitivity figures.
+	if r := out.Parts[3]; r.Name != "Prophet" || !r.Changed || r.RadarSensIR != 0.7 || r.RadarSensEM != 0.75 || r.EM != 1040 {
+		t.Errorf("radar: %+v", r)
+	}
+	if len(out.Parts) != 4 || out.Parts[0].Count != 2 || !out.Parts[0].Changed || out.Parts[1].Slot != "power plant" || out.Parts[1].Changed ||
 		out.Parts[2].Name != "VaporBlock" || out.Parts[2].Count != 2 {
 		t.Errorf("parts: %+v", out.Parts)
 	}
@@ -283,7 +295,7 @@ func TestLoadout(t *testing.T) {
 	if out.ArmorEM != 0.5 || out.ArmorIR != 0.5 || tt.PowerGeneration != 13 || tt.CoolantGen != 56 || st.CoolantGen != 68 {
 		t.Errorf("totals: %+v / %+v", tt, st)
 	}
-	if out.Cost != 2*24045+2*61600 || len(out.NotForSale) != 0 {
+	if out.Cost != 2*24045+2*61600+112000 || len(out.NotForSale) != 0 {
 		t.Errorf("cost %v, not for sale %v", out.Cost, out.NotForSale)
 	}
 
