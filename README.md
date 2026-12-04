@@ -1,0 +1,66 @@
+# uex-mcp
+
+A [Model Context Protocol](https://modelcontextprotocol.io) server for the
+[UEX Corp API 2.0](https://uexcorp.space/api/documentation/), giving an AI
+assistant Star Citizen trade data. Read-only, stdio transport.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `uex_search` | Resolve names of commodities, terminals, locations and vehicles to `kind:id` references |
+| `uex_trade_routes` | Profitable routes from an origin and/or for a commodity, sized to your cargo and budget |
+| `uex_commodity_prices` | Buy and sell prices by commodity, by location, or both |
+| `uex_commodity_market` | Universe-wide price averages for a commodity, plus one terminal's price history (needs a token) |
+| `uex_mining_prices` | What ore buyers pay for raw mined commodities |
+| `uex_refineries` | Refinery yield bonuses per raw commodity, and refining methods |
+| `uex_item_prices` | Where to buy or sell armor, weapons, components and other items |
+| `uex_vehicles` | One ship's specifications, in-game purchase and rental locations, pledge price and loaners |
+| `uex_fuel_prices` | Hydrogen and quantum fuel prices |
+| `uex_terminals` | Terminals at a location or of a type, with their facilities |
+| `uex_locations` | Browse star systems and the places inside a system, planet or moon |
+| `uex_distances` | Distance in gigametres between two locations |
+| `uex_status` | Game versions, authentication state and reference data counts |
+
+Every tool accepts names ("Area 18", "Laranite", "CRU-L1"). Ambiguous names
+return an error listing candidates as `kind:id`.
+
+## Build and run
+
+```
+go build -o bin/uex-mcp.exe ./cmd/uex-mcp
+go test ./...
+```
+
+The bearer token (from your app on <https://uexcorp.space/api/apps>) is read
+from, in order: the `UEX_API_TOKEN` environment variable, `--token-file` /
+`UEX_TOKEN_FILE`, `.bearer` in the working directory, `.bearer` beside the
+executable. `.bearer` is git-ignored. Without a token the server still runs,
+unauthenticated.
+
+Claude Desktop / Claude Code configuration:
+
+```json
+{
+  "mcpServers": {
+    "uex": {
+      "command": "C:\\path\\to\\sc-mcp\\bin\\uex-mcp.exe",
+      "args": ["--token-file", "C:\\path\\to\\sc-mcp\\.bearer"]
+    }
+  }
+}
+```
+
+## Layout
+
+- `cmd/uex-mcp` - entry point: flags, token loading, stdio transport
+- `internal/uex` - API client: envelope decoding, TTL cache, rate limiter
+- `internal/refdata` - name-to-ID index over locations, terminals, commodities, vehicles
+- `internal/tools` - one file per MCP tool
+
+Responses are cached for the lifetimes UEX documents (30 minutes for prices
+and routes, 12 hours for reference data), and requests are capped at 100 per
+minute, under the API's limit of 120.
+
+Data is community-reported and comes with no warranty; see the
+[UEX terms](https://uexcorp.space/about/terms).

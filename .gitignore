@@ -1,0 +1,9 @@
+# UEX API bearer token - never commit
+.bearer
+*.bearer
+
+# build output
+/bin/
+*.exe
+*.test
+*.out
