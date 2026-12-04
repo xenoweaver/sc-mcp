@@ -72,7 +72,16 @@ func wikiHandler(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"data":[` + strings.Join(rows, ",") + `],"meta":{"last_page":1}}`))
 	case "/vehicles/Test Fighter":
 		w.Write([]byte(`{"data":` + wikiShip + `}`))
+	case "/vehicles/Hauler":
+		// A stub record: the real ship is "ACME Hauler".
+		w.Write([]byte(`{"data":{"name":"Hauler","speed":{"scm":145}}}`))
+	case "/vehicles/ACME Hauler":
+		w.Write([]byte(`{"data":` + wikiHauler + `}`))
 	case "/vehicles":
+		if strings.Contains(strings.ToLower(r.URL.Query().Get("filter[query]")), "hauler") {
+			w.Write([]byte(`{"data":[{"name":"Hauler"},{"name":"ACME Hauler"},{"name":"Hauler Max"}]}`))
+			return
+		}
 		w.Write([]byte(`{"data":[{"name":"Test Fighter"}]}`))
 	case "/items/uuid-cannon":
 		w.Write([]byte(`{"data":` + itemCannon + `}`))
@@ -148,6 +157,48 @@ const wikiShip = `{"name":"Test Fighter","role":"Stealth Fighter","version":"4.1
 		{"name":"cooler_left","type":"Cooler","editable":true,"sizes":{"min":1,"max":1},"equipped_item":` + itemCoolerStock + `},
 		{"name":"cooler_right","type":"Cooler","editable":true,"sizes":{"min":1,"max":1},"equipped_item":` + itemCoolerStock + `},
 		{"name":"power","type":"PowerPlant","editable":true,"sizes":{"min":1,"max":1},"equipped_item":` + itemPower + `}]}`
+
+// wikiHauler's guns sit on a gimbal and a two-gun remote turret in the port
+// tree, beside a tractor turret; its mounting positions list only the turrets.
+const wikiHauler = `{"name":"ACME Hauler","production_status":{"en_EN":"flight-ready"},"armor":{"signal_infrared":1,"signal_electromagnetic":1},
+	"mounting_positions":[
+		{"port_id":"p.2","hardpoint_name":"turret_top","min_size":4,"max_size":4,"mount_type":"Turret","payload":[{"port_id":"p.2.0","name":"Stock Cannon","type":"WeaponGun.Gun"}]},
+		{"port_id":"p.3","hardpoint_name":"tractor_beam_left","min_size":2,"max_size":2,"mount_type":"Turret","payload":[{"port_id":"p.3.0","name":"Tractor","type":"TractorBeam"}]}],
+	"ports":[
+		{"port_id":"p.1","name":"gun_nose","type":"Turret","mount_type":"Gimbal","editable":true,"sizes":{"min":3,"max":3},"equipped_item":{"name":"Gimbal Mount"},
+			"ports":[{"port_id":"p.1.0","name":"slot","type":"WeaponGun","editable":true,"sizes":{"min":3,"max":3},"equipped_item":` + itemCannon + `}]},
+		{"port_id":"p.2","name":"turret_top","type":"Turret","editable":false,"sizes":{"min":4,"max":4},"equipped_item":{"name":"Remote Turret"},
+			"ports":[{"port_id":"p.2.0","name":"left","type":"WeaponGun","editable":true,"sizes":{"min":3,"max":3},"equipped_item":` + itemCannon + `},
+				{"port_id":"p.2.1","name":"right","type":"WeaponGun","editable":true,"sizes":{"min":3,"max":3},"equipped_item":` + itemCannon + `}]},
+		{"port_id":"p.3","name":"tractor_beam_left","type":"Turret","editable":false,"sizes":{"min":2,"max":2},"equipped_item":{"name":"Remote Turret"},
+			"ports":[{"port_id":"p.3.0","name":"slot","type":"WeaponGun","editable":true,"sizes":{"min":2,"max":2},"equipped_item":{"name":"Tractor","type":"TractorBeam"}}]},
+		{"port_id":"p.4","name":"rack","type":"MissileLauncher","editable":true,"sizes":{"min":6,"max":6},"equipped_item":{"name":"Hauler Rack"},
+			"ports":[{"port_id":"p.4.0","name":"m1","type":"Missile","equipped_item":{"name":"Arrester III Missile"}}]},
+		{"port_id":"p.5","name":"cooler","type":"Cooler","editable":true,"sizes":{"min":1,"max":1},"equipped_item":` + itemCoolerStock + `}]}`
+
+func TestTurretShip(t *testing.T) {
+	cs, _ := newSession(t)
+	var out ShipLoadoutOutput
+	// "Hauler" is a stub; the search finds the full "ACME Hauler" record.
+	if msg := call(t, cs, "sc_ship_loadout", map[string]any{"ship": "Hauler"}, &out); msg != "" {
+		t.Fatal(msg)
+	}
+	if out.Name != "ACME Hauler" || out.Status != "flight-ready" || out.Note != "" {
+		t.Errorf("ship: %+v", out)
+	}
+	w := out.Weapons
+	if len(w) != 4 || w[0].Hardpoint != "gun_nose" || w[0].MountType != "Gimbal" || w[0].DPS != 500 || w[1].Hardpoint != "turret_top left" ||
+		w[1].MountType != "Remote Turret" || w[2].Fitted[0] != "Stock Cannon" || w[3].Kind != "missile rack" || w[3].Size != "6" || len(w[3].Fitted) != 1 {
+		t.Errorf("weapons: %+v", w)
+	}
+	var lo LoadoutOutput
+	if msg := call(t, cs, "sc_loadout", map[string]any{"ship": "Hauler", "weapons": []string{"Mantis GT-220"}}, &lo); msg != "" {
+		t.Fatal(msg)
+	}
+	if lo.Parts[0].Count != 3 || lo.Totals.DPS != 2559.9 || lo.Stock.DPS != 1500 || len(lo.Problems) != 0 {
+		t.Errorf("loadout: %+v / %+v / %v", lo.Parts, lo.Totals, lo.Problems)
+	}
+}
 
 func TestShipLoadout(t *testing.T) {
 	cs, _ := newSession(t)

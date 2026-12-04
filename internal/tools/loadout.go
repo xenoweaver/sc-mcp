@@ -224,20 +224,112 @@ func (d *Deps) resolveVehicle(ctx context.Context, name string) (*scwiki.Vehicle
 		return nil, fmt.Errorf("ship name is empty")
 	}
 	v, err := d.Wiki.Vehicle(ctx, name)
-	if err == nil || !errors.Is(err, scwiki.ErrNotFound) {
-		return v, err
-	}
-	names, err := d.Wiki.VehicleNames(ctx, name)
-	if err != nil {
+	if err != nil && !errors.Is(err, scwiki.ErrNotFound) {
 		return nil, err
 	}
-	switch len(names) {
-	case 0:
-		return nil, fmt.Errorf("no ship matches %q", name)
-	case 1:
-		return d.Wiki.Vehicle(ctx, names[0])
+	if err == nil && len(v.Ports) > 0 {
+		return v, nil
 	}
-	return nil, fmt.Errorf("%q matches several ships: %s", name, strings.Join(names, "; "))
+	// Not found, or a stub: some ships have an empty record under their
+	// short name ("Hull B") and the real one under another ("MISC Hull B").
+	names, serr := d.Wiki.VehicleNames(ctx, name)
+	if serr != nil {
+		if v != nil {
+			return v, nil
+		}
+		return nil, serr
+	}
+	var cands []string
+	for _, n := range names {
+		ln, lq := strings.ToLower(n), strings.ToLower(name)
+		if v != nil && (ln == lq || !strings.HasSuffix(ln, " "+lq)) {
+			continue // for a stub, only "<maker> <name>" is the same ship
+		}
+		cands = append(cands, n)
+	}
+	switch {
+	case len(cands) == 1:
+		if full, ferr := d.Wiki.Vehicle(ctx, cands[0]); ferr == nil && (v == nil || len(full.Ports) > 0) {
+			return full, nil
+		} else if v == nil {
+			return nil, ferr
+		}
+	case v == nil && len(cands) == 0:
+		return nil, fmt.Errorf("no ship matches %q", name)
+	case v == nil:
+		return nil, fmt.Errorf("%q matches several ships: %s", name, strings.Join(cands, "; "))
+	}
+	return v, nil
+}
+
+// gunSlot is one place a gun can be fitted.
+type gunSlot struct {
+	name      string
+	min, max  scwiki.Num
+	mountType string
+	stockName string
+	stockUUID string
+	stock     *scwiki.Item // set when the vehicle record embeds the item
+	dps       float64
+}
+
+// gunSlots lists a ship's gun hardpoints. Most come from the vehicle's
+// mounting positions; guns on turrets and gimbals that the API leaves out of
+// that list are found by walking the port tree.
+func gunSlots(v *scwiki.Vehicle) []gunSlot {
+	var out []gunSlot
+	covered := map[string]bool{}
+	for _, m := range v.Mounts {
+		// A turret is listed as one mount of the turret's own size; its
+		// guns, with their real sizes, are found in the port tree below.
+		if !isGunMount(m) || m.MountType == "Turret" ||
+			(len(m.Payload) > 0 && !strings.HasPrefix(m.Payload[0].Type, "WeaponGun")) {
+			continue
+		}
+		for _, p := range m.Payload {
+			covered[p.PortID] = true
+		}
+		covered[m.PortID] = true
+		g := gunSlot{name: m.HardpointName, min: m.MinSize, max: m.MaxSize, mountType: m.MountType, dps: r1(m.CombatStats.V.DPS)}
+		if len(m.Payload) > 0 {
+			g.stockName, g.stockUUID = m.Payload[0].Name, m.Payload[0].UUID
+		}
+		out = append(out, g)
+	}
+	var walk func(parent *scwiki.Port, ports []scwiki.Port, depth int)
+	walk = func(parent *scwiki.Port, ports []scwiki.Port, depth int) {
+		guns := 0
+		for i := range ports {
+			if ports[i].Type == "WeaponGun" {
+				guns++
+			}
+		}
+		for i := range ports {
+			p := &ports[i]
+			if p.Type == "WeaponGun" && parent != nil && !covered[p.PortID] && !covered[parent.PortID] &&
+				!strings.Contains(parent.Name, "tractor") && (!p.EquippedItem.Set || p.EquippedItem.V.Type == "WeaponGun") {
+				g := gunSlot{name: parent.Name, min: p.Sizes.V.Min, max: p.Sizes.V.Max, mountType: parent.MountType}
+				if guns > 1 {
+					g.name += " " + p.Name
+				}
+				if g.mountType == "" {
+					g.mountType = parent.EquippedItem.V.Name
+				}
+				if it := p.EquippedItem; it.Set {
+					g.stockName, g.stockUUID = it.V.Name, it.V.UUID
+					if it.V.VehicleWeapon.Set {
+						g.stock, g.dps = &p.EquippedItem.V, r1(it.V.VehicleWeapon.V.Damage.V.Burst)
+					}
+				}
+				out = append(out, g)
+			}
+			if depth < 3 {
+				walk(p, p.Ports, depth+1)
+			}
+		}
+	}
+	walk(nil, v.Ports, 0)
+	return out
 }
 
 func sizeRange(min, max scwiki.Num) string {
@@ -248,6 +340,8 @@ func sizeRange(min, max scwiki.Num) string {
 }
 
 func isGunMount(m scwiki.Mount) bool { return m.MountType != "Rack" }
+
+// Turrets appear among the mounting positions as "Turret" mounts; see gunSlots.
 
 // ---- sc_ship_loadout ----
 
@@ -286,6 +380,8 @@ type SignatureOut struct {
 type ShipLoadoutOutput struct {
 	Name          string       `json:"name"`
 	Role          string       `json:"role,omitempty"`
+	Status        string       `json:"production_status,omitempty" jsonschema:"e.g. flight-ready"`
+	Note          string       `json:"note,omitempty"`
 	Weapons       []MountOut   `json:"weapons"`
 	Components    []SlotOut    `json:"components"`
 	StockDPS      float64      `json:"stock_dps,omitempty" jsonschema:"pilot guns, burst"`
@@ -313,16 +409,45 @@ func (d *Deps) shipLoadout(ctx context.Context, _ *mcp.CallToolRequest, in ShipL
 	if out.Role == "" {
 		out.Role = v.Career
 	}
-	for _, m := range v.Mounts {
-		mo := MountOut{Hardpoint: m.HardpointName, Kind: "gun", Size: sizeRange(m.MinSize, m.MaxSize),
-			MountType: m.MountType, DPS: r1(m.CombatStats.V.DPS)}
-		if !isGunMount(m) {
-			mo.Kind = "missile rack"
+	out.Status = v.Status.V.EN
+	for _, g := range gunSlots(v) {
+		mo := MountOut{Hardpoint: g.name, Kind: "gun", Size: sizeRange(g.min, g.max), MountType: g.mountType, DPS: g.dps}
+		if g.stockName != "" {
+			mo.Fitted = []string{g.stockName}
 		}
+		out.Weapons = append(out.Weapons, mo)
+	}
+	racks := 0
+	for _, m := range v.Mounts {
+		if isGunMount(m) {
+			continue
+		}
+		if m.MountType != "Rack" {
+			continue
+		}
+		racks++
+		mo := MountOut{Hardpoint: m.HardpointName, Kind: "missile rack", Size: sizeRange(m.MinSize, m.MaxSize), MountType: m.MountType}
 		for _, p := range m.Payload {
 			mo.Fitted = append(mo.Fitted, p.Name)
 		}
 		out.Weapons = append(out.Weapons, mo)
+	}
+	if racks == 0 {
+		for _, p := range v.Ports {
+			if p.Type != "MissileLauncher" {
+				continue
+			}
+			mo := MountOut{Hardpoint: p.Name, Kind: "missile rack", Size: sizeRange(p.Sizes.V.Min, p.Sizes.V.Max), MountType: "Rack"}
+			for _, c := range p.Ports {
+				if c.EquippedItem.Set {
+					mo.Fitted = append(mo.Fitted, c.EquippedItem.V.Name)
+				}
+			}
+			out.Weapons = append(out.Weapons, mo)
+		}
+	}
+	if len(v.Ports) == 0 {
+		out.Note = "The data source has no loadout for this ship, so the lists are empty."
 	}
 	for _, t := range slotTypes {
 		idx := map[string]int{}
@@ -591,11 +716,9 @@ func (d *Deps) loadout(ctx context.Context, _ *mcp.CallToolRequest, in LoadoutIn
 
 	// Guns.
 	want := expandWeapons(in.Weapons)
-	var guns []scwiki.Mount
-	for _, m := range v.Mounts {
-		if isGunMount(m) {
-			guns = append(guns, m)
-		}
+	guns := gunSlots(v)
+	if len(v.Ports) == 0 {
+		return fail(fmt.Errorf("the data source has no loadout for %s", v.Name))
 	}
 	if len(want) == 1 && len(in.Weapons) == 1 && len(guns) > 1 {
 		for len(want) < len(guns) {
@@ -606,28 +729,28 @@ func (d *Deps) loadout(ctx context.Context, _ *mcp.CallToolRequest, in LoadoutIn
 		out.Problems = append(out.Problems, fmt.Sprintf("%d guns given but %s has %d gun hardpoints; the extra are ignored", len(want), v.Name, len(guns)))
 		want = want[:len(guns)]
 	}
-	for i, m := range guns {
-		var st *scwiki.Item
-		if len(m.Payload) > 0 {
-			// A stock weapon missing from the item data only costs the
-			// comparison, so its error is not fatal.
-			if p := m.Payload[0]; p.UUID != "" {
-				st, _ = d.Wiki.Item(ctx, p.UUID)
-			} else {
-				st, _ = d.resolveItem(ctx, p.Name, m.MinSize, m.MaxSize, "WeaponGun")
-			}
+	for i, g := range guns {
+		// A stock weapon missing from the item data only costs the
+		// comparison, so its error is not fatal.
+		st := g.stock
+		switch {
+		case st != nil:
+		case g.stockUUID != "":
+			st, _ = d.Wiki.Item(ctx, g.stockUUID)
+		case g.stockName != "":
+			st, _ = d.resolveItem(ctx, g.stockName, g.min, g.max, "WeaponGun")
 		}
-		stock = append(stock, fitted{slot: m.HardpointName, item: st})
+		stock = append(stock, fitted{slot: g.name, item: st})
 		if i >= len(want) {
-			custom = append(custom, fitted{slot: m.HardpointName, item: st})
+			custom = append(custom, fitted{slot: g.name, item: st})
 			continue
 		}
-		it, err := d.resolveItem(ctx, want[i], m.MinSize, m.MaxSize, "WeaponGun")
+		it, err := d.resolveItem(ctx, want[i], g.min, g.max, "WeaponGun")
 		if err != nil {
 			return fail(err)
 		}
-		fits(it, "WeaponGun", m.MinSize, m.MaxSize, m.HardpointName)
-		custom = append(custom, fitted{slot: m.HardpointName, item: it, changed: st == nil || st.Name != it.Name})
+		fits(it, "WeaponGun", g.min, g.max, g.name)
+		custom = append(custom, fitted{slot: g.name, item: it, changed: st == nil || st.Name != it.Name})
 	}
 
 	// Components.

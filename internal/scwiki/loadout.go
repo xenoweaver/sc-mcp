@@ -151,15 +151,17 @@ type Item struct {
 
 // Mount is a weapon or missile hardpoint of a vehicle.
 type Mount struct {
+	PortID        string `json:"port_id"`
 	HardpointName string `json:"hardpoint_name"`
 	MinSize       Num    `json:"min_size"`
 	MaxSize       Num    `json:"max_size"`
 	MountType     string `json:"mount_type"`
 	Payload       []struct {
-		UUID string `json:"uuid"`
-		Name string `json:"name"`
-		Type string `json:"type"`
-		Size Num    `json:"size"`
+		PortID string `json:"port_id"`
+		UUID   string `json:"uuid"`
+		Name   string `json:"name"`
+		Type   string `json:"type"`
+		Size   Num    `json:"size"`
 	} `json:"payload"`
 	CombatStats Obj[struct {
 		DPS Num `json:"dps"`
@@ -168,11 +170,14 @@ type Mount struct {
 
 // Port is an item slot of a vehicle.
 type Port struct {
+	PortID       string      `json:"port_id"`
 	Name         string      `json:"name"`
 	Type         string      `json:"type"`
+	MountType    string      `json:"mount_type"`
 	Editable     bool        `json:"editable"`
 	Sizes        Obj[minMax] `json:"sizes"`
 	EquippedItem Obj[Item]   `json:"equipped_item"`
+	Ports        []Port      `json:"ports"` // slots on the equipped item, e.g. a turret's guns
 }
 
 // Vehicle is a ship or ground vehicle with its stock loadout.
@@ -185,7 +190,11 @@ type Vehicle struct {
 	Health    Num    `json:"health"`
 	WebURL    string `json:"web_url"`
 	Version   string `json:"version"`
-	Emission  Obj[struct {
+	ClassName string `json:"class_name"`
+	Status    Obj[struct {
+		EN string `json:"en_EN"`
+	}] `json:"production_status"`
+	Emission Obj[struct {
 		IR     Num `json:"ir"`
 		EMIdle Num `json:"em_idle"`
 		EMMax  Num `json:"em_max"`
