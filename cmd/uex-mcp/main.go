@@ -22,7 +22,7 @@ import (
 
 const (
 	appName = "Mabinigion"
-	version = "0.2.0"
+	version = "0.3.0"
 )
 
 func main() {
@@ -33,7 +33,7 @@ func main() {
 	baseURL := flag.String("base-url", envOr("UEX_BASE_URL", uex.DefaultBaseURL), "UEX API base URL")
 	tokenFile := flag.String("token-file", os.Getenv("UEX_TOKEN_FILE"),
 		"file holding the UEX bearer token (default: .bearer in the working directory, then beside the executable)")
-	wikiURL := flag.String("wiki-url", envOr("SCWIKI_BASE_URL", scwiki.DefaultBaseURL), "Star Citizen Wiki API base URL (blueprints)")
+	wikiURL := flag.String("wiki-url", envOr("SCWIKI_BASE_URL", scwiki.DefaultBaseURL), "Star Citizen Wiki API base URL (blueprints, missions, ships, items)")
 	flag.Parse()
 
 	token, source := loadToken(*tokenFile)

@@ -19,7 +19,9 @@ import (
 const Instructions = `Star Citizen trade data from UEX (uexcorp.space). Prices are community-reported estimates, not live game values.
 Tools accept names (e.g. "Area 18", "Laranite", "CRU-L1") wherever a commodity or location is expected. If a name is ambiguous the error lists candidates as kind:id (e.g. "terminal:12"); pass that form back. Use uex_search to explore names.
 Prices are in aUEC per SCU. "Buy" always means the player buying from a terminal, "sell" the player selling to it.
-Crafting blueprints and missions (sc_blueprints, sc_blueprint_details, sc_missions) come from the Star Citizen Wiki API (api.star-citizen.wiki), taken from game files; credit it when presenting that data. Their costs are estimates from UEX prices.`
+Crafting blueprints, missions, ship loadouts and item statistics (the sc_ tools) come from the Star Citizen Wiki API (api.star-citizen.wiki), taken from game files; credit it when presenting that data. Their costs are estimates from UEX prices.
+
+For ship upgrade questions, start with sc_ship_loadout to see what fits, find candidates with sc_components, then compare whole builds with sc_loadout.`
 
 // Deps are the services tools depend on.
 type Deps struct {
@@ -155,6 +157,38 @@ func Register(s *mcp.Server, d *Deps) {
 			"Returns requirements, enemy counts and blueprint rewards.",
 		Annotations: readOnly(),
 	}, d.missions)
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:  "sc_ship_loadout",
+		Title: "Ship hardpoints and stock loadout",
+		Description: "A ship's weapon hardpoints and component slots with the sizes they accept and what is fitted as stock, " +
+			"plus stock damage, shields, speed and emission signature. Use it to check what fits before recommending upgrades.",
+		Annotations: readOnly(),
+	}, d.shipLoadout)
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:  "sc_item_stats",
+		Title: "Ship weapon or component statistics",
+		Description: "Statistics of one ship weapon or component: size, grade, class, damage, projectile speed, shield, power, " +
+			"quantum and emission figures as they apply, and the cheapest shop price.",
+		Annotations: readOnly(),
+	}, d.itemStats)
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:  "sc_components",
+		Title: "Search ship weapons and components",
+		Description: "List ship weapons or components of a type, filtered by size, class (e.g. Stealth), grade or words " +
+			"(e.g. size 3 gatlings, size 1 stealth coolers), with comparable statistics and prices.",
+		Annotations: readOnly(),
+	}, d.components)
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:  "sc_loadout",
+		Title: "Evaluate a ship loadout",
+		Description: "Fit chosen guns and components to a ship and total the result: fit problems, damage by type, shields, " +
+			"power, nominal emissions and purchase cost, alongside the stock loadout for comparison. Unspecified slots keep stock parts.",
+		Annotations: readOnly(),
+	}, d.loadout)
 }
 
 func readOnly() *mcp.ToolAnnotations {

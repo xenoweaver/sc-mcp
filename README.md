@@ -4,7 +4,8 @@ A [Model Context Protocol](https://modelcontextprotocol.io) server for the
 [UEX Corp API 2.0](https://uexcorp.space/api/documentation/), giving an AI
 assistant Star Citizen trade data. Read-only, stdio transport.
 
-Crafting blueprints and missions come from a second source, the
+Crafting blueprints, missions, ship loadouts and item statistics come from a
+second source, the
 [Star Citizen Wiki API](https://api.star-citizen.wiki) (data from game files,
 no key needed). Blueprint costs are estimated by joining its item UUIDs and
 commodity names to UEX prices.
@@ -29,6 +30,10 @@ commodity names to UEX prices.
 | `sc_blueprints` | Search crafting blueprints by crafted item, ingredient or item type |
 | `sc_blueprint_details` | One blueprint: ingredients by slot, estimated material cost, quality effects, and the missions that unlock it with their giver and location |
 | `sc_missions` | Search missions by giver, system, title text, legality or the blueprints they award |
+| `sc_ship_loadout` | A ship's weapon hardpoints and component slots with sizes, stock fit, damage, shields and emission signature |
+| `sc_item_stats` | One ship weapon or component: size, grade, class, damage, projectile speed, shield, power, quantum and emission figures |
+| `sc_components` | List weapons or components by type, size, class (e.g. Stealth), grade or words, with comparable statistics |
+| `sc_loadout` | Fit chosen guns and components to a ship: fit problems, totals against stock, and purchase cost |
 
 Every tool accepts names ("Area 18", "Laranite", "CRU-L1"). Ambiguous names
 return an error listing candidates as `kind:id`.
@@ -63,13 +68,17 @@ Claude Desktop / Claude Code configuration:
 
 - `cmd/uex-mcp` - entry point: flags, token loading, stdio transport
 - `internal/uex` - API client: envelope decoding, TTL cache, rate limiter
-- `internal/scwiki` - Star Citizen Wiki API client for blueprints
+- `internal/scwiki` - Star Citizen Wiki API client for blueprints, missions, vehicles and items
 - `internal/refdata` - name-to-ID index over locations, terminals, commodities, vehicles
 - `internal/tools` - one file per MCP tool
 
 Responses are cached for the lifetimes UEX documents (30 minutes for prices
 and routes, 12 hours for reference data), and requests are capped at 100 per
 minute, under the API's limit of 120.
+
+The emission totals from `sc_loadout` are simple sums of each part's maximum
+emission times the hull's armor factor. They compare builds; they are not the
+in-game signature, which also depends on power allocation.
 
 UEX data is community-reported and comes with no warranty; see the
 [UEX terms](https://uexcorp.space/about/terms). The Star Citizen Wiki API asks

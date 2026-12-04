@@ -103,6 +103,7 @@ func (d *Deps) missions(ctx context.Context, _ *mcp.CallToolRequest, in Missions
 	// The API matches blueprint names exactly and one at a time, so a keyword
 	// is first expanded to the names that contain it.
 	queries := []url.Values{base}
+	exactBP := ""
 	if len(bpWords) > 0 {
 		var names []string
 		for _, n := range facets.Blueprints {
@@ -112,6 +113,14 @@ func (d *Deps) missions(ctx context.Context, _ *mcp.CallToolRequest, in Missions
 		}
 		if len(names) == 0 {
 			return fail(fmt.Errorf("no mission awards a blueprint matching %q", in.Blueprint))
+		}
+		// A blueprint named exactly as asked wins over longer names that
+		// merely contain it ("Mirage" the shield, not the "Mirage" rifle).
+		for _, n := range names {
+			if strings.EqualFold(n, strings.TrimSpace(in.Blueprint)) {
+				names, exactBP = []string{n}, n
+				break
+			}
 		}
 		with := func(k, v string) url.Values {
 			q := url.Values{}
@@ -147,6 +156,9 @@ func (d *Deps) missions(ctx context.Context, _ *mcp.CallToolRequest, in Missions
 			if len(bpWords) > 0 {
 				hit := false
 				for _, b := range r.Blueprints {
+					if exactBP != "" && b.Name != exactBP {
+						continue
+					}
 					if containsAll(strings.ToLower(b.Name), bpWords) {
 						hit, matchedBP[b.Name] = true, true
 					}
@@ -194,7 +206,7 @@ func (d *Deps) missions(ctx context.Context, _ *mcp.CallToolRequest, in Missions
 		}
 		for _, b := range r.Blueprints {
 			if len(bpWords) > 0 {
-				if containsAll(strings.ToLower(b.Name), bpWords) {
+				if (exactBP == "" || b.Name == exactBP) && containsAll(strings.ToLower(b.Name), bpWords) {
 					m.Blueprints = append(m.Blueprints, b.Name)
 				}
 			} else if len(m.Blueprints) < 8 {

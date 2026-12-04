@@ -1,5 +1,6 @@
-// Package scwiki is a small read-only client for the crafting blueprint
-// endpoints of the Star Citizen Wiki API (api.star-citizen.wiki).
+// Package scwiki is a small read-only client for the blueprint, mission,
+// vehicle and item endpoints of the Star Citizen Wiki API
+// (api.star-citizen.wiki).
 package scwiki
 
 import (
@@ -232,6 +233,8 @@ type Client struct {
 	lists    map[string]listEntry
 	facets   *MissionFacets
 	facetsAt time.Time
+	vehicles map[string]vehicleEntry
+	items    map[string]itemsEntry
 }
 
 type listEntry struct {
@@ -455,7 +458,7 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, out any) er
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return fmt.Errorf("Star Citizen Wiki API rate limit reached; try again in a minute")
 	case resp.StatusCode == http.StatusNotFound:
-		return fmt.Errorf("Star Citizen Wiki API %s: not found", path)
+		return fmt.Errorf("Star Citizen Wiki API %s: %w", path, ErrNotFound)
 	case resp.StatusCode != http.StatusOK:
 		return fmt.Errorf("Star Citizen Wiki API %s: HTTP %d", path, resp.StatusCode)
 	}

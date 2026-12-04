@@ -52,7 +52,7 @@ func wikiHandler(w http.ResponseWriter, r *http.Request) {
 	case "/missions/filters":
 		w.Write([]byte(`{"filters":{"mission_giver":[{"value":"Foxwell Enforcement"},{"value":null},{"value":"Headhunters"}],
 			"star_system":[{"value":"Nyx"},{"value":"Stanton"}],
-			"blueprint_name":[{"value":"Mantis GT-220 Gatling"},{"value":"Scorpion GT-215 Gatling"},{"value":"CF-117 Bulldog Repeater"}]}}`))
+			"blueprint_name":[{"value":"Mantis GT-220 Gatling"},{"value":"Scorpion GT-215 Gatling"},{"value":"CF-117 Bulldog Repeater"},{"value":"V880"},{"value":"V880 Deluxe"}]}}`))
 	case "/missions":
 		q := r.URL.Query()
 		wikiMissionQueries = append(wikiMissionQueries, q.Get("filter[mission_giver]")+"|"+q.Get("filter[blueprint_name]")+"|"+q.Get("filter[star_system]"))
@@ -70,8 +70,190 @@ func wikiHandler(w http.ResponseWriter, r *http.Request) {
 			rows = append(rows, fox)
 		}
 		w.Write([]byte(`{"data":[` + strings.Join(rows, ",") + `],"meta":{"last_page":1}}`))
+	case "/vehicles/Test Fighter":
+		w.Write([]byte(`{"data":` + wikiShip + `}`))
+	case "/vehicles":
+		w.Write([]byte(`{"data":[{"name":"Test Fighter"}]}`))
+	case "/items/uuid-cannon":
+		w.Write([]byte(`{"data":` + itemCannon + `}`))
+	case "/items":
+		q := r.URL.Query()
+		var rows []string
+		for _, it := range wikiItems {
+			if t := q.Get("filter[type]"); t != "" && !strings.Contains(it, `"type":"`+t+`"`) {
+				continue
+			}
+			if c := q.Get("filter[class]"); c != "" && !strings.Contains(it, `"class":"`+c+`"`) {
+				continue
+			}
+			if s := q.Get("filter[size]"); s != "" && !strings.Contains(it, `"size":`+s+`,`) {
+				continue
+			}
+			if x := strings.ToLower(q.Get("filter[query]")); x != "" && !strings.Contains(strings.ToLower(it), strings.Fields(x)[0]) {
+				continue
+			}
+			rows = append(rows, it)
+		}
+		w.Write([]byte(`{"data":[` + strings.Join(rows, ",") + `],"meta":{"last_page":1}}`))
 	default:
 		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+const itemCannon = `{"name":"Stock Cannon","type":"WeaponGun","type_label":"Weapon Gun","size":3,"grade":"A","class":null,
+	"vehicle_weapon":{"type":"Laser Cannon","rpm":150,"capacity":0,"range":2400,"damage":{"sustained_60s":290,"burst":500,"alpha_total":200,"max":"Infinite","dps":{"physical":0,"energy":500}}},
+	"ammunition":{"speed":1200},"emission":{"ir":0,"em_max":700},"resource_network":{"usage":{"power":{"min":0,"max":1.5}}},"uex_prices":[]}`
+
+const itemGatling = `{"name":"Mantis GT-220 Gatling","type":"WeaponGun","type_label":"Weapon Gun","size":3,"grade":"A","class":null,"is_craftable":true,
+	"vehicle_weapon":{"type":"Ballistic Gatling","rpm":1600,"capacity":4000,"range":2398,"damage":{"sustained_60s":629.1,"burst":853.3,"alpha_total":32,"max":138048,"dps":{"physical":853.3,"energy":0}}},
+	"ammunition":{"speed":1332},"emission":{"ir":0,"em_max":36},"resource_network":{"usage":{"power":{"min":0.1,"max":0.1}}},
+	"uex_prices":{"purchase":[{"price_buy":28116,"terminal_name":"CenterMass"},{"price_buy":24045,"terminal_name":"Orison Showroom"},{"price_buy":0,"terminal_name":"Nowhere"}]}}`
+
+const itemGatlingSkin = `{"name":"Mantis GT-220 \"Camo\" Gatling","type":"WeaponGun","type_label":"Weapon Gun","size":3,"vehicle_weapon":{"type":"Ballistic Gatling"}}`
+
+const itemBigGun = `{"name":"Big Gatling","type":"WeaponGun","type_label":"Weapon Gun","size":4,"grade":"A",
+	"vehicle_weapon":{"type":"Ballistic Gatling","rpm":900,"damage":{"burst":1200,"dps":{"physical":1200}}},"ammunition":{"speed":1400}}`
+
+const itemCoolerStock = `{"name":"Bracer","type":"Cooler","type_label":"Cooler","size":1,"grade":"C","class":"Military",
+	"cooler":{"coolant_segment_generation":34},"emission":{"ir":7000,"em_max":1500},"resource_network":{"usage":{"power":{"min":1,"max":3}}}}`
+
+const itemCoolerStealth = `{"name":"VaporBlock","type":"Cooler","type_label":"Cooler","size":1,"grade":"B","class":"Stealth",
+	"cooler":{"coolant_segment_generation":28},"emission":{"ir":3000,"em_max":900},"resource_network":{"usage":{"power":{"min":1,"max":3}}},
+	"uex_prices":{"purchase":[{"price_buy":61600,"terminal_name":"Platinum Tressler"}]}}`
+
+const itemPower = `{"name":"SonicLite","type":"PowerPlant","type_label":"Power Plant","size":1,"grade":"C","class":"Stealth",
+	"power_plant":{"power_segment_generation":13},"emission":{"ir":0,"em_max":3250},"resource_network":{"usage":{"power":{"min":13,"max":13}}}}`
+
+const itemShield = `{"name":"Mirage","type":"Shield","type_label":"Shield","size":1,"grade":"A","class":"Stealth",
+	"shield":{"max_health":2244,"regen_rate":494},"emission":{"ir":0,"em_max":250},"resource_network":{"usage":{"power":{"min":1,"max":1}}}}`
+
+// itemGatlingS6 shares its name with the size 3 gatling.
+const itemGatlingS6 = `{"name":"Mantis GT-220 Gatling","type":"WeaponGun","type_label":"Weapon Gun","size":6,"vehicle_weapon":{"type":"Ballistic Gatling","damage":{"burst":2800,"dps":{"physical":2800}}}}`
+
+var wikiItems = []string{itemCannon, itemGatlingS6, itemGatling, itemGatlingSkin, itemBigGun, itemCoolerStock, itemCoolerStealth, itemPower, itemShield}
+
+// wikiShip has two size 3 gun hardpoints, a missile rack, two coolers and a
+// power plant. Its hull halves EM and IR emissions.
+const wikiShip = `{"name":"Test Fighter","role":"Stealth Fighter","version":"4.10.3","health":25000,
+	"emission":{"ir":3844,"em_idle":9864,"em_max":14064},"shield":{"hp":4488,"regeneration":852},"speed":{"scm":223,"max":1235},
+	"armor":{"signal_infrared":0.5,"signal_electromagnetic":0.5,"signal_cross_section":0.6},
+	"weaponry":{"pilot_dps":1000,"pilot_alpha":400,"pilot_sustained_dps":580,"total_missile_damage":6400},
+	"signature":{"em_groups_shields":{"Cooler":1500}},
+	"mounting_positions":[
+		{"hardpoint_name":"gun_left","min_size":3,"max_size":3,"mount_type":"Gimbal","payload":[{"uuid":"uuid-cannon","name":"Stock Cannon","type":"WeaponGun.Gun","size":3}],"combat_stats":{"dps":500}},
+		{"hardpoint_name":"gun_right","min_size":3,"max_size":3,"mount_type":"Gimbal","payload":[{"name":"Stock Cannon","type":"WeaponGun.Gun","size":3}],"combat_stats":{"dps":500}},
+		{"hardpoint_name":"rack","min_size":4,"max_size":4,"mount_type":"Rack","payload":[{"name":"Arrester III Missile"},{"name":"Arrester III Missile"}],"combat_stats":{"missile_damage":6400}}],
+	"ports":[
+		{"name":"seat","type":"Seat","editable":false,"sizes":{"min":1,"max":1},"equipped_item":null},
+		{"name":"cooler_left","type":"Cooler","editable":true,"sizes":{"min":1,"max":1},"equipped_item":` + itemCoolerStock + `},
+		{"name":"cooler_right","type":"Cooler","editable":true,"sizes":{"min":1,"max":1},"equipped_item":` + itemCoolerStock + `},
+		{"name":"power","type":"PowerPlant","editable":true,"sizes":{"min":1,"max":1},"equipped_item":` + itemPower + `}]}`
+
+func TestShipLoadout(t *testing.T) {
+	cs, _ := newSession(t)
+	var out ShipLoadoutOutput
+	if msg := call(t, cs, "sc_ship_loadout", map[string]any{"ship": "Test Fighter"}, &out); msg != "" {
+		t.Fatal(msg)
+	}
+	if len(out.Weapons) != 3 || out.Weapons[0].Kind != "gun" || out.Weapons[0].Size != "3" || out.Weapons[2].Kind != "missile rack" ||
+		len(out.Weapons[2].Fitted) != 2 {
+		t.Errorf("weapons: %+v", out.Weapons)
+	}
+	if len(out.Components) != 2 || out.Components[0].Type != "power plant" || out.Components[1].Slots != 2 ||
+		out.Components[1].Fitted != "Bracer" || out.Components[1].Class != "Military" {
+		t.Errorf("components: %+v", out.Components)
+	}
+	if out.StockDPS != 1000 || out.Signature.EMMax != 14064 || out.Signature.ArmorEMFactor != 0.5 || out.Signature.EMByGroup["Cooler"] != 1500 {
+		t.Errorf("stats: %+v", out)
+	}
+	// An unknown name falls back to a search, which finds the one ship.
+	if msg := call(t, cs, "sc_ship_loadout", map[string]any{"ship": "fighter"}, &out); msg != "" || out.Name != "Test Fighter" {
+		t.Errorf("fallback: %q %+v", msg, out.Name)
+	}
+}
+
+func TestItemStatsAndComponents(t *testing.T) {
+	cs, _ := newSession(t)
+	var it ItemStatsOutput
+	// The plain name wins over the special edition.
+	if msg := call(t, cs, "sc_item_stats", map[string]any{"item": "mantis gt-220", "size": 3}, &it); msg != "" {
+		t.Fatal(msg)
+	}
+	if it.Name != "Mantis GT-220 Gatling" || it.Size != 3 || it.WeaponType != "Ballistic Gatling" || it.DPS != 853.3 ||
+		it.DamageType != "physical" || it.ProjectileSpeed != 1332 || it.Ammo != 4000 || it.Price != 24045 ||
+		it.PriceAt != "Orison Showroom" || !it.Craftable || it.EM != 36 {
+		t.Errorf("item: %+v", it)
+	}
+	if msg := call(t, cs, "sc_item_stats", map[string]any{"item": "Mantis GT-220 Gatling"}, &it); !strings.Contains(msg, "exists in sizes 3, 6") {
+		t.Errorf("want size ambiguity error, got %q", msg)
+	}
+	if msg := call(t, cs, "sc_item_stats", map[string]any{"item": "nothing"}, &it); !strings.Contains(msg, "no item matches") {
+		t.Errorf("want no-match error, got %q", msg)
+	}
+
+	var out ComponentsOutput
+	if msg := call(t, cs, "sc_components", map[string]any{"type": "weapon", "query": "gatling"}, &out); msg != "" {
+		t.Fatal(msg)
+	}
+	// Sorted by size, then DPS.
+	if out.Total != 4 || out.Items[0].Name != "Mantis GT-220 Gatling" || out.Items[0].Size != 3 || out.Items[2].Name != "Big Gatling" || out.Items[3].Size != 6 {
+		t.Errorf("gatlings: %+v", out.Items)
+	}
+	if msg := call(t, cs, "sc_components", map[string]any{"type": "Cooler", "size": 1, "class": "stealth"}, &out); msg != "" {
+		t.Fatal(msg)
+	}
+	if out.Total != 1 || out.Items[0].Name != "VaporBlock" || out.Items[0].CoolantGen != 28 || out.Items[0].IR != 3000 {
+		t.Errorf("coolers: %+v", out.Items)
+	}
+	if msg := call(t, cs, "sc_components", map[string]any{"type": "engine"}, &out); !strings.Contains(msg, "unknown type") {
+		t.Errorf("want unknown type error, got %q", msg)
+	}
+}
+
+func TestLoadout(t *testing.T) {
+	cs, _ := newSession(t)
+	var out LoadoutOutput
+	args := map[string]any{"ship": "Test Fighter", "weapons": []string{"Mantis GT-220"}, "cooler": "VaporBlock"}
+	if msg := call(t, cs, "sc_loadout", args, &out); msg != "" {
+		t.Fatal(msg)
+	}
+	if len(out.Problems) != 0 {
+		t.Errorf("problems: %v", out.Problems)
+	}
+	// Gatling on both guns, two stealth coolers, stock power plant.
+	if len(out.Parts) != 3 || out.Parts[0].Count != 2 || !out.Parts[0].Changed || out.Parts[1].Slot != "power plant" || out.Parts[1].Changed ||
+		out.Parts[2].Name != "VaporBlock" || out.Parts[2].Count != 2 {
+		t.Errorf("parts: %+v", out.Parts)
+	}
+	tt, st := out.Totals, out.Stock
+	if tt.DPS != 1706.6 || tt.DPSByDamageType["physical"] != 1706.6 || st.DPS != 1000 || st.DPSByDamageType["energy"] != 1000 {
+		t.Errorf("dps: %+v / %+v", tt, st)
+	}
+	// EM: (2*36 + 3250 + 2*900) * 0.5 against (2*700 + 3250 + 2*1500) * 0.5.
+	if tt.EMNominal != 2561 || st.EMNominal != 3825 || tt.IRNominal != 3000 || st.IRNominal != 7000 || tt.PowerGeneration != 13 || tt.CoolantGen != 56 {
+		t.Errorf("totals: %+v / %+v", tt, st)
+	}
+	if out.Cost != 2*24045+2*61600 || len(out.NotForSale) != 0 {
+		t.Errorf("cost %v, not for sale %v", out.Cost, out.NotForSale)
+	}
+
+	// Mixed guns: speeds differ. An oversized gun and a wrong-type part are reported.
+	args = map[string]any{"ship": "Test Fighter", "weapons": []string{"1x Mantis GT-220", "Big Gatling"}, "cooler": "Mirage"}
+	if msg := call(t, cs, "sc_loadout", args, &out); !strings.Contains(msg, "no cooler matches") {
+		t.Errorf("want wrong-type error, got %q", msg)
+	}
+	delete(args, "cooler")
+	if msg := call(t, cs, "sc_loadout", args, &out); msg != "" {
+		t.Fatal(msg)
+	}
+	if len(out.Problems) != 1 || !strings.Contains(out.Problems[0], "Big Gatling is size 4") {
+		t.Errorf("problems: %v", out.Problems)
+	}
+	if !strings.Contains(strings.Join(out.Notes, " "), "separate lead indicators") {
+		t.Errorf("notes: %v", out.Notes)
+	}
+	if len(out.NotForSale) != 1 || out.NotForSale[0] != "Big Gatling" {
+		t.Errorf("not for sale: %v", out.NotForSale)
 	}
 }
 
@@ -183,6 +365,17 @@ func TestMissions(t *testing.T) {
 	}
 	if strings.Join(out.BlueprintsMatched, ",") != "Mantis GT-220 Gatling,Scorpion GT-215 Gatling" {
 		t.Errorf("blueprints matched: %v", out.BlueprintsMatched)
+	}
+
+	// An exact blueprint name is queried alone, not with longer names
+	// that contain it.
+	wikiMissionQueries = nil
+	if msg := call(t, cs, "sc_missions", map[string]any{"blueprint": "v880"}, &out); msg != "" {
+		t.Fatal(msg)
+	}
+	if strings.Join(wikiMissionQueries, ";") != "|V880|" || out.Total != 1 || strings.Join(out.BlueprintsMatched, ",") != "V880" ||
+		strings.Join(out.Missions[0].Blueprints, ",") != "V880" {
+		t.Errorf("exact blueprint: queries %v, %+v", wikiMissionQueries, out)
 	}
 
 	// The question that prompted this tool: Foxwell awards no gatling.
