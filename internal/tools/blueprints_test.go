@@ -146,7 +146,12 @@ const itemRadarStealth = `{"name":"Prophet","type":"Radar","type_label":"Radar",
 	"radar":{"sensitivity":{"infrared":0.7,"electromagnetic":0.75,"cross_section":0.7}},"emission":{"ir":0,"em_max":1040},
 	"uex_prices":{"purchase":[{"price_buy":112000,"terminal_name":"Omega"}]}}`
 
-var wikiItems = []string{itemRadarStock, itemRadarStealth, itemCannon, itemGatlingS6, itemGatling, itemGatlingSkin, itemBigGun, itemCoolerStock, itemCoolerStealth, itemPower, itemShield}
+// itemBespoke is a ship-specific size 3 gun sharing its name with the size 4
+// "Big Gatling" sold in shops.
+const itemBespoke = `{"name":"Big Gatling","type":"WeaponGun","type_label":"Weapon Gun","size":3,"required_tags":["OTHER_Ship_Bespoke"],
+	"vehicle_weapon":{"type":"Ballistic Gatling","damage":{"burst":1000,"dps":{"physical":1000}}}}`
+
+var wikiItems = []string{itemBespoke, itemRadarStock, itemRadarStealth, itemCannon, itemGatlingS6, itemGatling, itemGatlingSkin, itemBigGun, itemCoolerStock, itemCoolerStealth, itemPower, itemShield}
 
 // wikiShip has two size 3 gun hardpoints, a missile rack, two coolers and a
 // power plant. Its hull halves EM and IR emissions.
@@ -254,7 +259,11 @@ func TestComponents(t *testing.T) {
 	if msg := call(t, cs, "sc_components", map[string]any{"type": "weapon", "query": "gatling"}, &out); msg != "" {
 		t.Fatal(msg)
 	}
-	// Sorted by size, then DPS.
+	// Sorted by size, then DPS. The bespoke gun is listed, and flagged.
+	if b := out.Items[0]; b.Name != "Big Gatling" || b.Size != 3 || !b.ShipSpecific {
+		t.Errorf("bespoke: %+v", b)
+	}
+	out.Items, out.Total = out.Items[1:], out.Total-1
 	if out.Total != 4 || out.Items[0].Name != "Mantis GT-220 Gatling" || out.Items[0].Size != 3 || out.Items[2].Name != "Big Gatling" || out.Items[3].Size != 6 {
 		t.Errorf("gatlings: %+v", out.Items)
 	}

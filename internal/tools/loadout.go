@@ -73,6 +73,7 @@ type ItemStats struct {
 	IR              float64 `json:"ir,omitempty" jsonschema:"infrared emission; omitted when zero"`
 	PowerDraw       float64 `json:"power_draw,omitempty" jsonschema:"power segments used at full power"`
 	Health          float64 `json:"health,omitempty"`
+	ShipSpecific    bool    `json:"ship_specific,omitempty" jsonschema:"a bespoke item that only fits the ships built for it; its listed price may belong to a same-named item of another size"`
 	Craftable       bool    `json:"craftable,omitempty" jsonschema:"a crafting blueprint exists; see sc_blueprint_details"`
 	Price           float64 `json:"price,omitempty" jsonschema:"cheapest shop price in aUEC reported to UEX; omitted when no shop sells it"`
 	PriceAt         string  `json:"price_at,omitempty"`
@@ -83,7 +84,7 @@ func r1(f scwiki.Num) float64 { return math.Round(float64(f)*10) / 10 }
 func statsOf(it *scwiki.Item) ItemStats {
 	s := ItemStats{
 		Name: it.Name, Type: it.Type, Size: int(it.Size), Grade: string(it.Grade), Class: string(it.Class),
-		Manufacturer: it.Manufacturer.V.Name, Craftable: it.IsCraftable,
+		Manufacturer: it.Manufacturer.V.Name, Craftable: it.IsCraftable, ShipSpecific: len(it.RequiredTags) > 0,
 		EM: r1(it.Emission.V.EMMax), IR: r1(it.Emission.V.IR),
 		Health: r1(it.Durability.V.Health),
 	}
@@ -165,6 +166,16 @@ func (d *Deps) resolveItem(ctx context.Context, name string, min, max scwiki.Num
 	if len(exact) > 0 {
 		cands = exact
 	}
+	// Ship-specific items lose to general ones of the same name.
+	var general []*scwiki.Item
+	for _, c := range cands {
+		if len(c.RequiredTags) == 0 {
+			general = append(general, c)
+		}
+	}
+	if len(general) > 0 {
+		cands = general
+	}
 	// Narrow to what fits, when anything does.
 	var fit []*scwiki.Item
 	for _, c := range cands {
@@ -174,6 +185,9 @@ func (d *Deps) resolveItem(ctx context.Context, name string, min, max scwiki.Num
 	}
 	if len(fit) > 0 {
 		cands = fit
+	} else {
+		// Nothing fits: report the smallest, the nearest miss for a slot.
+		sort.SliceStable(cands, func(i, j int) bool { return cands[i].Size < cands[j].Size })
 	}
 	if len(exact) > 0 {
 		if len(cands) > 1 && max == 0 {
@@ -212,6 +226,15 @@ func (d *Deps) resolveItem(ctx context.Context, name string, min, max scwiki.Num
 		names = append(names[:12], "...")
 	}
 	return nil, fmt.Errorf("%q matches several items: %s", name, strings.Join(names, "; "))
+}
+
+func containsAny(list, any []string) bool {
+	for _, a := range any {
+		if contains(list, a) {
+			return true
+		}
+	}
+	return false
 }
 
 func contains(list []string, s string) bool {
@@ -697,7 +720,9 @@ func (d *Deps) loadout(ctx context.Context, _ *mcp.CallToolRequest, in LoadoutIn
 
 	var stock, custom []fitted
 	fits := func(it *scwiki.Item, typ string, min, max scwiki.Num, slot string) {
-		if it.Type != typ {
+		if len(it.RequiredTags) > 0 && !containsAny(v.PortTags, it.RequiredTags) {
+			out.Problems = append(out.Problems, fmt.Sprintf("%s is a ship-specific item and does not fit the %s (%s)", it.Name, v.Name, slot))
+		} else if it.Type != typ {
 			out.Problems = append(out.Problems, fmt.Sprintf("%s is a %s, not a %s (%s)", it.Name, it.TypeLabel, slotLabels[typ], slot))
 		} else if max > 0 && (it.Size > max || (min > 0 && it.Size < min)) {
 			out.Problems = append(out.Problems, fmt.Sprintf("%s is size %d; %s takes size %s", it.Name, int(it.Size), slot, sizeRange(min, max)))

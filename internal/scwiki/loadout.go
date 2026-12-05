@@ -53,6 +53,19 @@ func (t *Text) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// Strings decodes a JSON array of strings, and treats anything else (null, an
+// object) as empty.
+type Strings []string
+
+func (l *Strings) UnmarshalJSON(b []byte) error {
+	*l = nil
+	var v []string
+	if json.Unmarshal(b, &v) == nil {
+		*l = v
+	}
+	return nil
+}
+
 // Obj decodes a JSON object into V. Anything else (null, or the empty array
 // the API sends for an empty object) leaves V zero and Set false.
 type Obj[T any] struct {
@@ -90,8 +103,11 @@ type Item struct {
 	Class         Text   `json:"class"`
 	IsBaseVariant bool   `json:"is_base_variant"`
 	IsCraftable   bool   `json:"is_craftable"`
-	WebURL        string `json:"web_url"`
-	Manufacturer  Obj[struct {
+	// RequiredTags is set on ship-specific ("bespoke") items: they fit only
+	// a port carrying one of these tags.
+	RequiredTags Strings `json:"required_tags"`
+	WebURL       string  `json:"web_url"`
+	Manufacturer Obj[struct {
 		Name string `json:"name"`
 	}] `json:"manufacturer"`
 	VehicleWeapon Obj[struct {
@@ -182,6 +198,7 @@ type Port struct {
 	Type         string      `json:"type"`
 	MountType    string      `json:"mount_type"`
 	Editable     bool        `json:"editable"`
+	PortTags     Strings     `json:"port_tags"`
 	Sizes        Obj[minMax] `json:"sizes"`
 	EquippedItem Obj[Item]   `json:"equipped_item"`
 	Ports        []Port      `json:"ports"` // slots on the equipped item, e.g. a turret's guns
@@ -189,15 +206,16 @@ type Port struct {
 
 // Vehicle is a ship or ground vehicle with its stock loadout.
 type Vehicle struct {
-	Name      string `json:"name"`
-	GameName  string `json:"game_name"`
-	Role      string `json:"role"`
-	Career    string `json:"career"`
-	SizeClass Num    `json:"size_class"`
-	Health    Num    `json:"health"`
-	WebURL    string `json:"web_url"`
-	Version   string `json:"version"`
-	ClassName string `json:"class_name"`
+	Name      string  `json:"name"`
+	GameName  string  `json:"game_name"`
+	Role      string  `json:"role"`
+	Career    string  `json:"career"`
+	SizeClass Num     `json:"size_class"`
+	Health    Num     `json:"health"`
+	WebURL    string  `json:"web_url"`
+	Version   string  `json:"version"`
+	ClassName string  `json:"class_name"`
+	PortTags  Strings `json:"port_tags"`
 	Status    Obj[struct {
 		EN string `json:"en_EN"`
 	}] `json:"production_status"`
