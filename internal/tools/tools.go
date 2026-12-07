@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -28,6 +29,9 @@ type Deps struct {
 	Client *uex.Client
 	Ref    *refdata.Index
 	Wiki   *scwiki.Client
+
+	gunsMu sync.Mutex
+	guns   map[string]*shipGuns // hardpoint search cache, by ship name
 }
 
 // Register adds all tools to s.
@@ -162,7 +166,9 @@ func Register(s *mcp.Server, d *Deps) {
 		Name:  "sc_ship_loadout",
 		Title: "Ship hardpoints and stock loadout",
 		Description: "A ship's weapon hardpoints and component slots with the sizes they accept and what is fitted as stock, " +
-			"plus stock damage, shields, speed and emission signature. Use it to check what fits before recommending upgrades.",
+			"plus stock damage, shields, speed and emission signature. Use it to check what fits before recommending upgrades. " +
+			"Without a ship, it searches instead: give gun_size and role to list the ships of that role with a gun hardpoint of that size " +
+			"(e.g. which fighters can mount a size 4 gun).",
 		Annotations: readOnly(),
 	}, d.shipLoadout)
 

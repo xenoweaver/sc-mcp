@@ -235,6 +235,7 @@ type Client struct {
 	facetsAt time.Time
 	vehicles map[string]vehicleEntry
 	items    map[string]itemsEntry
+	names    map[string]namesEntry
 }
 
 type listEntry struct {

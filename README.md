@@ -30,7 +30,7 @@ commodity names to UEX prices.
 | `sc_blueprints` | Search crafting blueprints by crafted item, ingredient or item type |
 | `sc_blueprint_details` | One blueprint: ingredients by slot, estimated material cost, quality effects, and the missions that unlock it with their giver and location |
 | `sc_missions` | Search missions by giver, system, title text, legality or the blueprints they award |
-| `sc_ship_loadout` | A ship's weapon hardpoints and component slots with sizes, stock fit, damage, shields and emission signature |
+| `sc_ship_loadout` | A ship's weapon hardpoints and component slots with sizes, stock fit, damage, shields and emission signature; or, without a ship, the ships of a role that have a gun hardpoint of a given size |
 | `sc_components` | Statistics and prices of ship weapons and components, listed by type, size, class (e.g. Stealth), grade or words, or looked up by name |
 | `sc_loadout` | Fit chosen guns and components to a ship: what does not fit, totals beside stock, and purchase cost |
 

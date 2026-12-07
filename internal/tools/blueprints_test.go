@@ -77,7 +77,17 @@ func wikiHandler(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"data":{"name":"Hauler","speed":{"scm":145}}}`))
 	case "/vehicles/ACME Hauler":
 		w.Write([]byte(`{"data":` + wikiHauler + `}`))
+	case "/vehicles/filters":
+		w.Write([]byte(`{"filters":{"role":[{"value":"Stealth Fighter"},{"value":"Medium Freight"},{"value":null}]}}`))
 	case "/vehicles":
+		switch r.URL.Query().Get("filter[role]") {
+		case "Stealth Fighter":
+			w.Write([]byte(`{"data":[{"name":"Test Fighter"}],"meta":{"last_page":1}}`))
+			return
+		case "Medium Freight":
+			w.Write([]byte(`{"data":[{"name":"ACME Hauler"},{"name":"Hauler"}],"meta":{"last_page":1}}`))
+			return
+		}
 		if strings.Contains(strings.ToLower(r.URL.Query().Get("filter[query]")), "hauler") {
 			w.Write([]byte(`{"data":[{"name":"Hauler"},{"name":"ACME Hauler"},{"name":"Hauler Max"}]}`))
 			return
@@ -173,7 +183,7 @@ const wikiShip = `{"name":"Test Fighter","role":"Stealth Fighter","version":"4.1
 
 // wikiHauler's guns sit on a gimbal and a two-gun remote turret in the port
 // tree, beside a tractor turret; its mounting positions list only the turrets.
-const wikiHauler = `{"name":"ACME Hauler","production_status":{"en_EN":"flight-ready"},"armor":{"signal_infrared":1,"signal_electromagnetic":1},
+const wikiHauler = `{"name":"ACME Hauler","role":"Medium Freight","production_status":{"en_EN":"flight-ready"},"armor":{"signal_infrared":1,"signal_electromagnetic":1},
 	"mounting_positions":[
 		{"port_id":"p.2","hardpoint_name":"turret_top","min_size":4,"max_size":4,"mount_type":"Turret","payload":[{"port_id":"p.2.0","name":"Stock Cannon","type":"WeaponGun.Gun"}]},
 		{"port_id":"p.3","hardpoint_name":"tractor_beam_left","min_size":2,"max_size":2,"mount_type":"Turret","payload":[{"port_id":"p.3.0","name":"Tractor","type":"TractorBeam"}]}],
@@ -182,7 +192,7 @@ const wikiHauler = `{"name":"ACME Hauler","production_status":{"en_EN":"flight-r
 			"ports":[{"port_id":"p.1.0","name":"slot","type":"WeaponGun","editable":true,"sizes":{"min":3,"max":3},"equipped_item":` + itemCannon + `}]},
 		{"port_id":"p.2","name":"turret_top","type":"Turret","editable":false,"sizes":{"min":4,"max":4},"equipped_item":{"name":"Remote Turret"},
 			"ports":[{"port_id":"p.2.0","name":"left","type":"WeaponGun","editable":true,"sizes":{"min":3,"max":3},"equipped_item":` + itemCannon + `},
-				{"port_id":"p.2.1","name":"right","type":"WeaponGun","editable":true,"sizes":{"min":3,"max":3},"equipped_item":` + itemCannon + `}]},
+				{"port_id":"p.2.1","name":"right","type":"WeaponGun","required_tags":["Own_Gun"],"editable":true,"sizes":{"min":3,"max":3},"equipped_item":` + itemCannon + `}]},
 		{"port_id":"p.3","name":"tractor_beam_left","type":"Turret","editable":false,"sizes":{"min":2,"max":2},"equipped_item":{"name":"Remote Turret"},
 			"ports":[{"port_id":"p.3.0","name":"slot","type":"WeaponGun","editable":true,"sizes":{"min":2,"max":2},"equipped_item":{"name":"Tractor","type":"TractorBeam"}}]},
 		{"port_id":"p.4","name":"rack","type":"MissileLauncher","editable":true,"sizes":{"min":6,"max":6},"equipped_item":{"name":"Hauler Rack"},
@@ -208,8 +218,42 @@ func TestTurretShip(t *testing.T) {
 	if msg := call(t, cs, "sc_loadout", map[string]any{"ship": "Hauler", "weapons": []string{"Mantis GT-220"}}, &lo); msg != "" {
 		t.Fatal(msg)
 	}
-	if lo.Parts[0].Count != 3 || lo.Totals.DPS != 2559.9 || lo.Stock.DPS != 1500 || len(lo.Problems) != 0 {
+	if lo.Parts[0].Count != 3 || lo.Totals.DPS != 2559.9 || lo.Stock.DPS != 1500 ||
+		len(lo.Problems) != 1 || !strings.Contains(lo.Problems[0], "only accepts guns made for it") || !w[2].Restricted || w[1].Restricted {
 		t.Errorf("loadout: %+v / %+v / %v", lo.Parts, lo.Totals, lo.Problems)
+	}
+}
+
+func TestShipSearch(t *testing.T) {
+	cs, _ := newSession(t)
+	var out ShipLoadoutOutput
+	// "freight" matches one role with a full record and a stub.
+	if msg := call(t, cs, "sc_ship_loadout", map[string]any{"gun_size": 3, "role": "Freight"}, &out); msg != "" {
+		t.Fatal(msg)
+	}
+	if len(out.Ships) != 1 || len(out.Roles) != 1 || len(out.NoData) != 1 || out.NoData[0] != "Hauler" || out.Name != "" || out.Signature != nil {
+		t.Fatalf("search: %+v", out)
+	}
+	s := out.Ships[0]
+	if s.Name != "ACME Hauler" || s.Guns != 3 || s.Usable != 2 || len(s.Matching) != 3 || !s.Matching[2].Restricted ||
+		s.Matching[0].MountType != "Gimbal" || s.Matching[0].Fitted != "Stock Cannon" {
+		t.Errorf("match: %+v", s)
+	}
+	// Every role word must match; plurals are accepted.
+	out = ShipLoadoutOutput{}
+	if msg := call(t, cs, "sc_ship_loadout", map[string]any{"gun_size": 3, "role": "fighters"}, &out); msg != "" ||
+		len(out.Ships) != 1 || out.Ships[0].Usable != 2 || out.Ships[0].Matching[0].Count != 2 {
+		t.Errorf("fighters: %q %+v", msg, out.Ships)
+	}
+	out = ShipLoadoutOutput{}
+	if msg := call(t, cs, "sc_ship_loadout", map[string]any{"gun_size": 4, "role": "fighter"}, &out); msg != "" || len(out.Ships) != 0 {
+		t.Errorf("size 4: %q %+v", msg, out.Ships)
+	}
+	if msg := call(t, cs, "sc_ship_loadout", map[string]any{"gun_size": 3, "role": "tank"}, &out); !strings.Contains(msg, "Stealth Fighter") {
+		t.Errorf("unknown role: %q", msg)
+	}
+	if msg := call(t, cs, "sc_ship_loadout", map[string]any{"gun_size": 3}, &out); !strings.Contains(msg, "role") {
+		t.Errorf("no role: %q", msg)
 	}
 }
 

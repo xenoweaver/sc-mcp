@@ -193,12 +193,15 @@ type Mount struct {
 
 // Port is an item slot of a vehicle.
 type Port struct {
-	PortID       string      `json:"port_id"`
-	Name         string      `json:"name"`
-	Type         string      `json:"type"`
-	MountType    string      `json:"mount_type"`
-	Editable     bool        `json:"editable"`
-	PortTags     Strings     `json:"port_tags"`
+	PortID    string  `json:"port_id"`
+	Name      string  `json:"name"`
+	Type      string  `json:"type"`
+	MountType string  `json:"mount_type"`
+	Editable  bool    `json:"editable"`
+	PortTags  Strings `json:"port_tags"`
+	// RequiredTags restricts the port to items carrying one of these tags,
+	// e.g. a ship's own guns.
+	RequiredTags Strings     `json:"required_tags"`
 	Sizes        Obj[minMax] `json:"sizes"`
 	EquippedItem Obj[Item]   `json:"equipped_item"`
 	Ports        []Port      `json:"ports"` // slots on the equipped item, e.g. a turret's guns
@@ -366,4 +369,82 @@ func (c *Client) Item(ctx context.Context, uuid string) (*Item, error) {
 	c.items[key] = itemsEntry{rows: rows, fetched: time.Now()}
 	c.mu.Unlock()
 	return &rows[0], nil
+}
+
+type namesEntry struct {
+	names   []string
+	fetched time.Time
+}
+
+// VehicleRoles returns the roles vehicles are filed under, e.g. "Light
+// Fighter" or "Medium Freight".
+func (c *Client) VehicleRoles(ctx context.Context) ([]string, error) {
+	c.mu.Lock()
+	e, ok := c.names["roles"]
+	c.mu.Unlock()
+	if ok && time.Since(e.fetched) < cacheTTL {
+		return e.names, nil
+	}
+	var resp struct {
+		Filters struct {
+			Role []struct {
+				Value Text `json:"value"`
+			} `json:"role"`
+		} `json:"filters"`
+	}
+	if err := c.get(ctx, "vehicles/filters", nil, &resp); err != nil {
+		return nil, err
+	}
+	var roles []string
+	for _, r := range resp.Filters.Role {
+		if r.Value != "" {
+			roles = append(roles, string(r.Value))
+		}
+	}
+	c.putNames("roles", roles)
+	return roles, nil
+}
+
+// VehicleNamesByRole returns the names of the vehicles with exactly this role.
+func (c *Client) VehicleNamesByRole(ctx context.Context, role string) ([]string, error) {
+	key := "role:" + role
+	c.mu.Lock()
+	e, ok := c.names[key]
+	c.mu.Unlock()
+	if ok && time.Since(e.fetched) < cacheTTL {
+		return e.names, nil
+	}
+	var names []string
+	// List rows are large (about 50 KB each), so pages are kept small.
+	for page := 1; page <= 10; page++ {
+		var resp struct {
+			Data []struct {
+				Name string `json:"name"`
+			} `json:"data"`
+			Meta struct {
+				LastPage int `json:"last_page"`
+			} `json:"meta"`
+		}
+		q := url.Values{"filter[role]": {role}, "page[size]": {"40"}, "page[number]": {strconv.Itoa(page)}}
+		if err := c.get(ctx, "vehicles", q, &resp); err != nil {
+			return nil, err
+		}
+		for _, v := range resp.Data {
+			names = append(names, v.Name)
+		}
+		if len(resp.Data) == 0 || page >= resp.Meta.LastPage {
+			break
+		}
+	}
+	c.putNames(key, names)
+	return names, nil
+}
+
+func (c *Client) putNames(key string, names []string) {
+	c.mu.Lock()
+	if c.names == nil {
+		c.names = map[string]namesEntry{}
+	}
+	c.names[key] = namesEntry{names: names, fetched: time.Now()}
+	c.mu.Unlock()
 }

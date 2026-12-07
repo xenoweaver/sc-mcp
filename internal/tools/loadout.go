@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -300,6 +301,9 @@ type gunSlot struct {
 	stockUUID string
 	stock     *scwiki.Item // set when the vehicle record embeds the item
 	dps       float64
+	// restricted slots carry required tags: they take only guns made for
+	// them, such as the ship's own.
+	restricted bool
 }
 
 // gunSlots lists a ship's gun hardpoints. Most come from the vehicle's
@@ -308,6 +312,19 @@ type gunSlot struct {
 func gunSlots(v *scwiki.Vehicle) []gunSlot {
 	var out []gunSlot
 	covered := map[string]bool{}
+	byID := map[string]*scwiki.Port{}
+	var index func(ports []scwiki.Port, depth int)
+	index = func(ports []scwiki.Port, depth int) {
+		for i := range ports {
+			if ports[i].PortID != "" {
+				byID[ports[i].PortID] = &ports[i]
+			}
+			if depth < 4 {
+				index(ports[i].Ports, depth+1)
+			}
+		}
+	}
+	index(v.Ports, 0)
 	for _, m := range v.Mounts {
 		// A turret is listed as one mount of the turret's own size; its
 		// guns, with their real sizes, are found in the port tree below.
@@ -322,6 +339,11 @@ func gunSlots(v *scwiki.Vehicle) []gunSlot {
 		g := gunSlot{name: m.HardpointName, min: m.MinSize, max: m.MaxSize, mountType: m.MountType, dps: r1(m.CombatStats.V.DPS)}
 		if len(m.Payload) > 0 {
 			g.stockName, g.stockUUID = m.Payload[0].Name, m.Payload[0].UUID
+			if p := byID[m.Payload[0].PortID]; p != nil {
+				g.restricted = len(p.RequiredTags) > 0
+			}
+		} else if p := byID[m.PortID]; p != nil {
+			g.restricted = len(p.RequiredTags) > 0
 		}
 		out = append(out, g)
 	}
@@ -337,7 +359,8 @@ func gunSlots(v *scwiki.Vehicle) []gunSlot {
 			p := &ports[i]
 			if p.Type == "WeaponGun" && parent != nil && !covered[p.PortID] && !covered[parent.PortID] &&
 				!strings.Contains(parent.Name, "tractor") && (!p.EquippedItem.Set || p.EquippedItem.V.Type == "WeaponGun") {
-				g := gunSlot{name: parent.Name, min: p.Sizes.V.Min, max: p.Sizes.V.Max, mountType: parent.MountType}
+				g := gunSlot{name: parent.Name, min: p.Sizes.V.Min, max: p.Sizes.V.Max, mountType: parent.MountType,
+					restricted: len(p.RequiredTags) > 0}
 				if guns > 1 {
 					g.name += " " + p.Name
 				}
@@ -375,16 +398,37 @@ func isGunMount(m scwiki.Mount) bool { return m.MountType != "Rack" }
 // ---- sc_ship_loadout ----
 
 type ShipLoadoutInput struct {
-	Ship string `json:"ship" jsonschema:"ship name, e.g. 'Sabre Comet' or 'Cutlass Black'"`
+	Ship    string `json:"ship,omitempty" jsonschema:"ship name, e.g. 'Sabre Comet' or 'Cutlass Black'. Leave empty to search ships by gun_size and role instead"`
+	GunSize int    `json:"gun_size,omitempty" jsonschema:"search mode: find ships with a gun hardpoint that accepts this size, e.g. 4"`
+	Role    string `json:"role,omitempty" jsonschema:"search mode, required: words from the ship role to search within, e.g. 'fighter', 'light fighter', 'gunship' or 'freight'. The first search of a role is slow (one request per ship)"`
 }
 
 type MountOut struct {
-	Hardpoint string   `json:"hardpoint"`
-	Kind      string   `json:"kind" jsonschema:"gun or missile rack"`
-	Size      string   `json:"size" jsonschema:"size, or min-max range, of what the hardpoint accepts"`
-	MountType string   `json:"mount_type,omitempty" jsonschema:"e.g. Gimbal, Fixed, Turret, Rack"`
-	Fitted    []string `json:"fitted,omitempty" jsonschema:"stock weapons or missiles"`
-	DPS       float64  `json:"dps,omitempty"`
+	Hardpoint  string   `json:"hardpoint"`
+	Kind       string   `json:"kind" jsonschema:"gun or missile rack"`
+	Size       string   `json:"size" jsonschema:"size, or min-max range, of what the hardpoint accepts"`
+	MountType  string   `json:"mount_type,omitempty" jsonschema:"e.g. Gimbal, Fixed, Turret, Rack"`
+	Fitted     []string `json:"fitted,omitempty" jsonschema:"stock weapons or missiles"`
+	DPS        float64  `json:"dps,omitempty"`
+	Restricted bool     `json:"restricted,omitempty" jsonschema:"the hardpoint only accepts guns made for it (typically the ship's own), not general guns of this size"`
+}
+
+// ShipMatch is one ship found by a hardpoint search.
+type ShipMatch struct {
+	Name     string      `json:"name"`
+	Role     string      `json:"role,omitempty"`
+	Status   string      `json:"production_status,omitempty"`
+	Guns     int         `json:"gun_hardpoints" jsonschema:"all gun hardpoints on the ship"`
+	Usable   int         `json:"usable" jsonschema:"hardpoints that accept the size and are not restricted"`
+	Matching []MatchSlot `json:"matching" jsonschema:"the hardpoints that accept the size"`
+}
+
+type MatchSlot struct {
+	Count      int    `json:"count"`
+	Size       string `json:"size"`
+	MountType  string `json:"mount_type,omitempty"`
+	Fitted     string `json:"fitted,omitempty" jsonschema:"stock gun"`
+	Restricted bool   `json:"restricted,omitempty" jsonschema:"only accepts guns made for it, not general guns of this size"`
 }
 
 type SlotOut struct {
@@ -407,29 +451,36 @@ type SignatureOut struct {
 }
 
 type ShipLoadoutOutput struct {
-	Name          string       `json:"name"`
-	Role          string       `json:"role,omitempty"`
-	Status        string       `json:"production_status,omitempty" jsonschema:"e.g. flight-ready"`
-	Note          string       `json:"note,omitempty"`
-	Weapons       []MountOut   `json:"weapons"`
-	Components    []SlotOut    `json:"components"`
-	StockDPS      float64      `json:"stock_dps,omitempty" jsonschema:"pilot guns, burst"`
-	StockSustDPS  float64      `json:"stock_sustained_dps,omitempty"`
-	StockAlpha    float64      `json:"stock_alpha,omitempty"`
-	MissileDamage float64      `json:"missile_damage,omitempty" jsonschema:"total damage of the stock missiles"`
-	ShieldHP      float64      `json:"shield_hp,omitempty"`
-	ShieldRegen   float64      `json:"shield_regen,omitempty"`
-	HullHealth    float64      `json:"hull_health,omitempty"`
-	SCMSpeed      float64      `json:"scm_speed,omitempty"`
-	MaxSpeed      float64      `json:"max_speed,omitempty"`
-	Signature     SignatureOut `json:"signature" jsonschema:"stock emissions"`
-	GameVersion   string       `json:"game_version,omitempty"`
-	URL           string       `json:"url,omitempty"`
-	Source        string       `json:"source"`
+	Name          string        `json:"name,omitempty"`
+	Role          string        `json:"role,omitempty"`
+	Status        string        `json:"production_status,omitempty" jsonschema:"e.g. flight-ready"`
+	Note          string        `json:"note,omitempty"`
+	Ships         []ShipMatch   `json:"ships,omitempty" jsonschema:"search mode: ships with a matching gun hardpoint, most usable hardpoints first"`
+	Roles         []string      `json:"roles_searched,omitempty" jsonschema:"search mode: the ship roles the role words matched"`
+	NoData        []string      `json:"no_loadout_data,omitempty" jsonschema:"search mode: ships in those roles that could not be checked"`
+	Weapons       []MountOut    `json:"weapons,omitempty"`
+	Components    []SlotOut     `json:"components,omitempty"`
+	StockDPS      float64       `json:"stock_dps,omitempty" jsonschema:"pilot guns, burst"`
+	StockSustDPS  float64       `json:"stock_sustained_dps,omitempty"`
+	StockAlpha    float64       `json:"stock_alpha,omitempty"`
+	MissileDamage float64       `json:"missile_damage,omitempty" jsonschema:"total damage of the stock missiles"`
+	ShieldHP      float64       `json:"shield_hp,omitempty"`
+	ShieldRegen   float64       `json:"shield_regen,omitempty"`
+	HullHealth    float64       `json:"hull_health,omitempty"`
+	SCMSpeed      float64       `json:"scm_speed,omitempty"`
+	MaxSpeed      float64       `json:"max_speed,omitempty"`
+	Signature     *SignatureOut `json:"signature,omitempty" jsonschema:"stock emissions"`
+	GameVersion   string        `json:"game_version,omitempty"`
+	URL           string        `json:"url,omitempty"`
+	Source        string        `json:"source"`
 }
 
 func (d *Deps) shipLoadout(ctx context.Context, _ *mcp.CallToolRequest, in ShipLoadoutInput) (*mcp.CallToolResult, ShipLoadoutOutput, error) {
-	out := ShipLoadoutOutput{Weapons: []MountOut{}, Components: []SlotOut{}, Source: loadoutSource}
+	out := ShipLoadoutOutput{Source: loadoutSource}
+	if strings.TrimSpace(in.Ship) == "" {
+		err := d.shipSearch(ctx, in, &out)
+		return nil, out, err
+	}
 	v, err := d.resolveVehicle(ctx, in.Ship)
 	if err != nil {
 		return nil, out, err
@@ -440,7 +491,7 @@ func (d *Deps) shipLoadout(ctx context.Context, _ *mcp.CallToolRequest, in ShipL
 	}
 	out.Status = v.Status.V.EN
 	for _, g := range gunSlots(v) {
-		mo := MountOut{Hardpoint: g.name, Kind: "gun", Size: sizeRange(g.min, g.max), MountType: g.mountType, DPS: g.dps}
+		mo := MountOut{Hardpoint: g.name, Kind: "gun", Size: sizeRange(g.min, g.max), MountType: g.mountType, DPS: g.dps, Restricted: g.restricted}
 		if g.stockName != "" {
 			mo.Fitted = []string{g.stockName}
 		}
@@ -500,7 +551,7 @@ func (d *Deps) shipLoadout(ctx context.Context, _ *mcp.CallToolRequest, in ShipL
 	out.StockDPS, out.StockSustDPS, out.StockAlpha, out.MissileDamage = r1(w.PilotDPS), r1(w.PilotSustained), r1(w.PilotAlpha), r1(w.MissileDamage)
 	out.ShieldHP, out.ShieldRegen, out.HullHealth = r1(v.Shield.V.HP), r1(v.Shield.V.Regen), r1(v.Health)
 	out.SCMSpeed, out.MaxSpeed = r1(v.Speed.V.SCM), r1(v.Speed.V.Max)
-	out.Signature = SignatureOut{IR: r1(v.Emission.V.IR), EMIdle: r1(v.Emission.V.EMIdle), EMMax: r1(v.Emission.V.EMMax),
+	out.Signature = &SignatureOut{IR: r1(v.Emission.V.IR), EMIdle: r1(v.Emission.V.EMIdle), EMMax: r1(v.Emission.V.EMMax),
 		ArmorEMFactor: float64(v.Armor.V.EM), ArmorIRFactor: float64(v.Armor.V.IR), ArmorCrossSect: float64(v.Armor.V.CrossSection)}
 	if g := v.Signature.V.EMGroups; len(g) > 0 {
 		out.Signature.EMByGroup = map[string]float64{}
@@ -509,6 +560,137 @@ func (d *Deps) shipLoadout(ctx context.Context, _ *mcp.CallToolRequest, in ShipL
 		}
 	}
 	return nil, out, nil
+}
+
+// maxSearchShips bounds a hardpoint search, which costs one request per ship.
+const maxSearchShips = 120
+
+// shipGuns is what a hardpoint search keeps of a ship.
+type shipGuns struct {
+	name, role, status string
+	guns               []gunSlot
+	fetched            time.Time
+}
+
+// shipSearch finds the ships of a role with a gun hardpoint of a given size.
+// The vehicle list has no hardpoints, so each ship's record is fetched; the
+// little that is needed of each is cached.
+func (d *Deps) shipSearch(ctx context.Context, in ShipLoadoutInput, out *ShipLoadoutOutput) error {
+	words := strings.Fields(strings.ToLower(in.Role))
+	if in.GunSize <= 0 || len(words) == 0 {
+		return fmt.Errorf("give a ship, or both gun_size and role to search for ships")
+	}
+	for i, w := range words { // "fighters" also means "fighter"
+		if len(w) > 4 {
+			words[i] = strings.TrimSuffix(w, "s")
+		}
+	}
+	roles, err := d.Wiki.VehicleRoles(ctx)
+	if err != nil {
+		return err
+	}
+	sort.Strings(roles)
+	for _, r := range roles {
+		if containsAll(strings.ToLower(r), words) {
+			out.Roles = append(out.Roles, r)
+		}
+	}
+	if len(out.Roles) == 0 {
+		return fmt.Errorf("no ship role matches %q; roles are: %s", in.Role, strings.Join(roles, ", "))
+	}
+	var names []string
+	seen := map[string]bool{}
+	for _, r := range out.Roles {
+		ns, err := d.Wiki.VehicleNamesByRole(ctx, r)
+		if err != nil {
+			return err
+		}
+		for _, n := range ns {
+			if !seen[n] {
+				seen[n] = true
+				names = append(names, n)
+			}
+		}
+	}
+	if len(names) > maxSearchShips {
+		return fmt.Errorf("%q covers %d ships in roles %s; narrow the role", in.Role, len(names), strings.Join(out.Roles, ", "))
+	}
+	size := scwiki.Num(in.GunSize)
+	out.Ships = []ShipMatch{}
+	for _, n := range names {
+		sg, err := d.shipGunsOf(ctx, n)
+		if err != nil {
+			return err
+		}
+		if sg == nil {
+			out.NoData = append(out.NoData, n)
+			continue
+		}
+		m := ShipMatch{Name: sg.name, Role: sg.role, Status: sg.status, Guns: len(sg.guns), Matching: []MatchSlot{}}
+		idx := map[MatchSlot]int{}
+		for _, g := range sg.guns {
+			if g.max < size || g.min > size {
+				continue
+			}
+			if !g.restricted {
+				m.Usable++
+			}
+			key := MatchSlot{Size: sizeRange(g.min, g.max), MountType: g.mountType, Fitted: g.stockName, Restricted: g.restricted}
+			if i, ok := idx[key]; ok {
+				m.Matching[i].Count++
+				continue
+			}
+			idx[key] = len(m.Matching)
+			key.Count = 1
+			m.Matching = append(m.Matching, key)
+		}
+		if len(m.Matching) > 0 {
+			out.Ships = append(out.Ships, m)
+		}
+	}
+	sort.SliceStable(out.Ships, func(i, j int) bool {
+		a, b := out.Ships[i], out.Ships[j]
+		if a.Usable != b.Usable {
+			return a.Usable > b.Usable
+		}
+		return a.Name < b.Name
+	})
+	return nil
+}
+
+// shipGunsOf returns a ship's gun hardpoints, or nil when the data source has
+// no loadout for it.
+func (d *Deps) shipGunsOf(ctx context.Context, name string) (*shipGuns, error) {
+	d.gunsMu.Lock()
+	sg, ok := d.guns[name]
+	d.gunsMu.Unlock()
+	if !ok || time.Since(sg.fetched) > 12*time.Hour {
+		v, err := d.Wiki.Vehicle(ctx, name)
+		if errors.Is(err, scwiki.ErrNotFound) {
+			return nil, nil
+		} else if err != nil {
+			return nil, err
+		}
+		sg = &shipGuns{name: v.Name, role: v.Role, status: v.Status.V.EN, fetched: time.Now()}
+		if len(v.Ports) > 0 {
+			sg.guns = gunSlots(v)
+			for i := range sg.guns {
+				sg.guns[i].stock = nil // do not pin the full record in memory
+			}
+		} else {
+			sg.name = ""
+		}
+		d.gunsMu.Lock()
+		if d.guns == nil {
+			d.guns = map[string]*shipGuns{}
+		}
+		d.guns[name] = sg
+		d.gunsMu.Unlock()
+	}
+	if sg.name == "" {
+		return nil, nil
+	}
+	return sg, nil
 }
 
 // ---- sc_components ----
@@ -765,6 +947,9 @@ func (d *Deps) loadout(ctx context.Context, _ *mcp.CallToolRequest, in LoadoutIn
 			return fail(err)
 		}
 		fits(it, "WeaponGun", g.min, g.max, g.name)
+		if g.restricted && (st == nil || st.Name != it.Name) {
+			out.Problems = append(out.Problems, fmt.Sprintf("%s only accepts guns made for it, not %s", g.name, it.Name))
+		}
 		custom = append(custom, fitted{slot: g.name, item: it, changed: st == nil || st.Name != it.Name})
 	}
 
